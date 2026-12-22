@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=1">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=3">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -51,6 +51,28 @@
         <main class="stage-wrapper">
             <div id="avatarStage" class="avatar-stage" aria-label="3D Rythu Mitra Assistant"></div>
             <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర 3D రూపాన్ని సిద్ధం చేస్తున్నాము...</div>
+
+            <!-- Contextual Diagnosis & Treatment Visual Panel (Milestone 3) -->
+            <aside id="visualContextPanel" class="context-panel hidden" aria-label="పంట నిర్ధారణ మరియు చికిత్స">
+                <div class="context-header">
+                    <span id="ctxCropDisease" class="ctx-title">పంట పరీక్ష ఫలితం</span>
+                    <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
+                </div>
+                <div class="ctx-meta-row">
+                    <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
+                    <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
+                </div>
+                <p id="ctxUncertaintyNote" class="ctx-warning hidden">
+                    ⚠️ నిర్ధారణ తక్కువగా ఉంది. దయచేసి స్పష్టమైన వెలుతురులో మళ్ళీ ఫోటో తీయండి లేదా వ్యవసాయ అధికారి (AEO) సలహా తీసుకోండి.
+                </p>
+                <p id="ctxSymptoms" class="ctx-symptoms"></p>
+                <div class="ctx-tabs">
+                    <button class="ctx-tab active" data-tab="organic" type="button">🌱 సేంద్రియ</button>
+                    <button class="ctx-tab" data-tab="chemical" type="button">🧪 రసాయన</button>
+                    <button class="ctx-tab" data-tab="prevention" type="button">🛡️ నివారణ</button>
+                </div>
+                <ul id="ctxTreatmentList" class="ctx-list"></ul>
+            </aside>
         </main>
 
         <!-- Bottom Live Conversation HUD -->
@@ -143,7 +165,7 @@
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=1"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=4"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

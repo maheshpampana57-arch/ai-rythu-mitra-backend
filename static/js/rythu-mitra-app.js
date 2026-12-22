@@ -3,8 +3,8 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=4';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=4';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -72,6 +72,10 @@ class RythuMitraApp {
         window.RythuMitraDebug = {
             getAvatarDiagnostics: () => this.avatar?.getDiagnostics(),
             setState: (s) => this.setAssistantState(s),
+            setExpression: (e) => this.avatar?.setExpression(e),
+            setGesture: (g) => this.avatar?.setGesture(g),
+            enqueueSpeechText: (t) => this.avatar?.enqueueSpeechText(t),
+            showDiagnosisCard: (p) => this._showVisualContext(p),
             getState: () => this.currentState,
         };
 
@@ -100,7 +104,9 @@ class RythuMitraApp {
             },
             onAssistantLevel: (lvl, high) => {
                 this.assistantLevel = lvl;
-                this.avatar?.setSpeechAmplitude(lvl, high);
+            },
+            onAssistantBands: (bands) => {
+                this.avatar?.setAudioBands(bands);
             },
             onBargeIn: () => {
                 this.pendingTurnComplete = false;
@@ -172,6 +178,14 @@ class RythuMitraApp {
             confirmPhotoBtn: $('confirmPhotoBtn'),
             diagnosisSummaryBox: $('diagnosisSummaryBox'),
             doneCameraBtn: $('doneCameraBtn'),
+            visualContextPanel: $('visualContextPanel'),
+            closeCtxPanelBtn: $('closeCtxPanelBtn'),
+            ctxCropDisease: $('ctxCropDisease'),
+            ctxConfidenceBadge: $('ctxConfidenceBadge'),
+            ctxSeverityBadge: $('ctxSeverityBadge'),
+            ctxUncertaintyNote: $('ctxUncertaintyNote'),
+            ctxSymptoms: $('ctxSymptoms'),
+            ctxTreatmentList: $('ctxTreatmentList'),
         };
     }
 
@@ -211,6 +225,12 @@ class RythuMitraApp {
         this.els.retakePhotoBtn.addEventListener('click', () => this._retakePhoto());
         this.els.confirmPhotoBtn.addEventListener('click', () => this._submitLeafPhoto());
         this.els.doneCameraBtn.addEventListener('click', () => this.closeCameraModal());
+        this.els.closeCtxPanelBtn.addEventListener('click', () =>
+            this.els.visualContextPanel.classList.add('hidden')
+        );
+        document.querySelectorAll('.ctx-tab').forEach((btn) => {
+            btn.addEventListener('click', () => this._switchTreatmentTab(btn.dataset.tab));
+        });
     }
 
     async _checkVoiceStatus() {
@@ -376,6 +396,8 @@ class RythuMitraApp {
                 this.appendTranscript('farmer', data.text, true);
             } else if (data.type === 'output_transcript' && data.text) {
                 this.appendTranscript('assistant', data.text, true);
+                this.avatar?.enqueueSpeechText(data.text);
+                this._applyContextualExpressionAndGesture(data.text);
             } else if (data.type === 'turn_complete') {
                 if (this.audio?.isAssistantPlaying) {
                     this.pendingTurnComplete = true;
@@ -683,7 +705,10 @@ class RythuMitraApp {
             <p class="diag-symptoms">${pred.symptoms || ''}</p>
         `;
 
+        this._showVisualContext(pred);
         this.setAssistantState('diagnosis_explanation');
+        this.avatar?.setExpression(pred.is_healthy ? 'happy' : 'reassuring');
+        this.avatar?.setGesture(pred.is_healthy ? 'open_palm' : 'recommendation');
 
         // Send to Gemini Live if connected, else explain in local Telugu
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -702,8 +727,87 @@ class RythuMitraApp {
                 }
             } catch {
                 const fallback = `${pred.crop} లో ${pred.disease} (${pred.confidence_percent}%) గుర్తించబడింది.`;
-                this.appendTranscript('assistant', fallback);
+        this.appendTranscript('assistant', fallback);
             }
+        }
+    }
+
+    _applyContextualExpressionAndGesture(text) {
+        if (!text || !this.avatar) return;
+        const t = text.toLowerCase();
+        if (t.includes('నమస్కారం') || t.includes('స్వాగతం')) {
+            this.avatar.setExpression('greeting');
+            this.avatar.setGesture('greeting');
+        } else if (t.includes('కంగారు') || t.includes('భయపడకండి') || t.includes('పరిష్కారం')) {
+            this.avatar.setExpression('reassuring');
+            this.avatar.setGesture('reassuring');
+        } else if (t.includes('ఆరోగ్యంగా') || t.includes('శుభవార్త')) {
+            this.avatar.setExpression('happy');
+            this.avatar.setGesture('open_palm');
+        } else if (t.includes('మచ్చలు') || t.includes('తెగులు') || t.includes('వ్యాధి') || t.includes('సమస్య')) {
+            this.avatar.setExpression('concerned');
+            this.avatar.setGesture('explaining');
+        } else if (t.includes('సేంద్రియ') || t.includes('పిచికారీ') || t.includes('మందు') || t.includes('నివారణ')) {
+            this.avatar.setExpression('confident');
+            this.avatar.setGesture('recommendation');
+        } else if (t.includes('హెచ్చరిక') || t.includes('జాగ్రత్త')) {
+            this.avatar.setExpression('concerned');
+            this.avatar.setGesture('warning');
+        } else if (t.includes('ధన్యవాదాలు') || t.includes('మళ్ళీ కలుద్దాం')) {
+            this.avatar.setExpression('greeting');
+            this.avatar.setGesture('goodbye');
+        } else {
+            this.avatar.setExpression('explaining');
+            this.avatar.setGesture('explaining');
+        }
+    }
+
+    _showVisualContext(pred) {
+        if (!pred || !this.els.visualContextPanel) return;
+        this._activePrediction = pred;
+        this.els.ctxCropDisease.textContent = `${pred.crop || 'పంట'} — ${pred.disease || 'నిర్ధారణ'}`;
+        this.els.ctxConfidenceBadge.textContent = `నిర్ధారణ: ${pred.confidence_percent ?? 0}%`;
+        this.els.ctxSeverityBadge.textContent = `తీవ్రత: ${pred.severity || '-'}`;
+        this.els.ctxSymptoms.textContent = pred.symptoms || '';
+
+        const lowConf = Number(pred.confidence_percent ?? 0) < 55;
+        this.els.ctxUncertaintyNote.classList.toggle('hidden', !lowConf);
+
+        this.els.visualContextPanel.classList.remove('hidden');
+        this._switchTreatmentTab('organic');
+    }
+
+    _switchTreatmentTab(tab) {
+        const pred = this._activePrediction;
+        if (!pred) return;
+        document.querySelectorAll('.ctx-tab').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.tab === tab);
+        });
+
+        const listEl = this.els.ctxTreatmentList;
+        listEl.innerHTML = '';
+        const treatment = pred.treatment || {};
+        let items = [];
+        if (tab === 'organic') {
+            items = Array.isArray(treatment.organic) ? treatment.organic : [];
+        } else if (tab === 'chemical') {
+            items = Array.isArray(treatment.chemical) ? treatment.chemical : [];
+        } else {
+            if (pred.prevention) items.push(pred.prevention);
+            if (pred.fertilizer) items.push(`ఎరువుల సూచన: ${pred.fertilizer}`);
+            items.push('పిచికారీ సమయంలో చేతి తొడుగులు మరియు మాస్క్ ధరించండి.');
+        }
+
+        if (items.length === 0) {
+            const li = document.createElement('li');
+            li.textContent = 'ఈ విభాగంలో సమాచారం లేదు. స్థానిక వ్యవసాయ అధికారిని సంప్రదించండి.';
+            listEl.appendChild(li);
+            return;
+        }
+        for (const item of items) {
+            const li = document.createElement('li');
+            li.textContent = item;
+            listEl.appendChild(li);
         }
     }
 

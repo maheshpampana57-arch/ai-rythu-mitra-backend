@@ -452,6 +452,118 @@ html, body {
     color: var(--accent-gold);
 }
 
+/* ─── Contextual Visual Diagnosis & Treatment Panel ─── */
+.context-panel {
+    position: absolute;
+    top: 74px;
+    right: 18px;
+    z-index: 25;
+    width: min(330px, 90vw);
+    max-height: 54vh;
+    overflow-y: auto;
+    background: rgba(14, 34, 22, 0.88);
+    border: 1px solid var(--surface-border);
+    border-radius: 16px;
+    padding: 12px 14px;
+    backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.context-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ctx-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--accent-gold);
+}
+
+.ctx-meta-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.ctx-badge {
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(76, 175, 80, 0.22);
+    border: 1px solid rgba(105, 240, 174, 0.35);
+    color: var(--accent-glow);
+}
+
+.ctx-badge.severity {
+    background: rgba(255, 213, 79, 0.16);
+    border-color: rgba(255, 213, 79, 0.4);
+    color: var(--accent-gold);
+}
+
+.ctx-warning {
+    font-size: 0.76rem;
+    line-height: 1.4;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 183, 77, 0.14);
+    border: 1px solid rgba(255, 183, 77, 0.45);
+    color: #ffe082;
+}
+
+.ctx-symptoms {
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: #dcedc8;
+}
+
+.ctx-tabs {
+    display: flex;
+    gap: 6px;
+}
+
+.ctx-tab {
+    flex: 1;
+    padding: 5px 6px;
+    font-size: 0.74rem;
+    font-family: inherit;
+    border-radius: 8px;
+    border: 1px solid var(--surface-border);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.ctx-tab.active {
+    background: rgba(76, 175, 80, 0.28);
+    color: var(--text-main);
+    border-color: var(--accent-glow);
+    font-weight: 600;
+}
+
+.ctx-list {
+    padding-left: 16px;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+@media (max-width: 640px) {
+    .context-panel {
+        top: 60px;
+        right: 50%;
+        transform: translateX(50%);
+        max-height: 36vh;
+    }
+}
+
 @media (max-width: 640px) {
     .top-bar {
         padding: 10px 12px;

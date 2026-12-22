@@ -25,6 +25,7 @@ export class VoiceAudioEngine {
         this.onSpeechEnd = options.onSpeechEnd || (() => {});
         this.onMicLevel = options.onMicLevel || (() => {});
         this.onAssistantLevel = options.onAssistantLevel || (() => {});
+        this.onAssistantBands = options.onAssistantBands || (() => {});
         this.onBargeIn = options.onBargeIn || (() => {});
         this.onPlaybackEnded = options.onPlaybackEnded || (() => {});
 
@@ -253,25 +254,41 @@ export class VoiceAudioEngine {
 
     _startAssistantMeter() {
         if (this._levelRaf) cancelAnimationFrame(this._levelRaf);
-        const freqData = new Uint8Array(this.analyser ? this.analyser.frequencyBinCount : 128);
+        const binCount = this.analyser ? this.analyser.frequencyBinCount : 128;
+        const freqData = new Uint8Array(binCount);
+        const timeData = new Uint8Array(binCount);
 
         const tick = () => {
             this._levelRaf = requestAnimationFrame(tick);
             if (!this.analyser || !this.isAssistantPlaying) {
                 this.onAssistantLevel(0, 0);
+                this.onAssistantBands({ rms: 0, low: 0, mid: 0, high: 0 });
                 return;
             }
+            this.analyser.getByteTimeDomainData(timeData);
+            let sumSq = 0;
+            for (let i = 0; i < timeData.length; i++) {
+                const norm = (timeData[i] - 128) / 128;
+                sumSq += norm * norm;
+            }
+            const rms = Math.min(1, Math.sqrt(sumSq / timeData.length) * 3.2);
+
             this.analyser.getByteFrequencyData(freqData);
             let lowSum = 0;
+            let midSum = 0;
             let highSum = 0;
-            const split = Math.floor(freqData.length * 0.35);
+            const lowEnd = Math.max(1, Math.floor(freqData.length * 0.14));
+            const midEnd = Math.max(lowEnd + 1, Math.floor(freqData.length * 0.45));
             for (let i = 0; i < freqData.length; i++) {
-                if (i < split) lowSum += freqData[i];
+                if (i < lowEnd) lowSum += freqData[i];
+                else if (i < midEnd) midSum += freqData[i];
                 else highSum += freqData[i];
             }
-            const lowAvg = lowSum / Math.max(1, split) / 255;
-            const highAvg = highSum / Math.max(1, freqData.length - split) / 255;
-            this.onAssistantLevel(Math.min(1, lowAvg * 1.45), Math.min(1, highAvg * 1.4));
+            const low = Math.min(1, (lowSum / lowEnd / 255) * 1.35);
+            const mid = Math.min(1, (midSum / (midEnd - lowEnd) / 255) * 1.45);
+            const high = Math.min(1, (highSum / Math.max(1, freqData.length - midEnd) / 255) * 1.6);
+            this.onAssistantLevel(rms, high);
+            this.onAssistantBands({ rms, low, mid, high });
         };
         tick();
     }
