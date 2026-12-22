@@ -27,7 +27,7 @@ const STATE_CLIP_MAP = {
 };
 
 const TARGET_BONE_NAMES = [
-    'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
+    'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
     'shoulder.l', 'shoulder.r',
     'arm_stretch.l', 'arm_stretch.r',
     'forearm_stretch.l', 'forearm_stretch.r',
@@ -162,12 +162,12 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Balanced upper-body + face portrait so both facial expressions and hand gestures are visible
-        const targetY = this._modelBox.min.y + size.y * 0.74;
-        const distance = aspect < 0.75 ? size.y * 0.88 : size.y * 0.82;
+        // Scaled-down, well-framed upper-body + face view with generous headroom
+        const targetY = this._modelBox.min.y + size.y * 0.66;
+        const distance = aspect < 0.75 ? size.y * 1.28 : size.y * 1.18;
 
-        this.camera.position.set(center.x, targetY + 0.02, center.z + Math.max(0.95, distance));
-        this.camera.lookAt(center.x, targetY - 0.02, center.z);
+        this.camera.position.set(center.x, targetY + 0.03, center.z + Math.max(1.38, distance));
+        this.camera.lookAt(center.x, targetY - 0.04, center.z);
     }
 
     _loadModel() {
@@ -400,24 +400,30 @@ export class RythuAvatar3D {
         this.currentHead.pitch += (targetHead.pitch - this.currentHead.pitch) * headBlend;
         this.currentHead.tilt += (targetHead.tilt - this.currentHead.tilt) * headBlend;
 
-        const nodWave = targetHead.nodFreq > 0 ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.022 : 0;
-        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 4.0) * 0.025 * speechEnergy : 0;
-        const breath = Math.sin(elapsed * 1.35) * 0.010;
+        const nodWave = targetHead.nodFreq > 0 ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.028 : 0;
+        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 4.0) * 0.032 * speechEnergy : 0;
+        const breath = Math.sin(elapsed * 1.45) * 0.016;
+        const torsoSway = Math.sin(elapsed * 0.65) * 0.022;
+        const torsoTurn = Math.sin(elapsed * 0.45) * 0.028;
+        const idleArmSway = Math.sin(elapsed * 1.1) * 0.025;
 
-        this._applyAdditiveBone('spine_02.x', breath, 0, pose.spineZ);
+        this._applyAdditiveBone('spine_01.x', breath * 0.5, torsoTurn * 0.5, torsoSway * 0.5);
+        this._applyAdditiveBone('spine_02.x', breath, torsoTurn, pose.spineZ + torsoSway);
+        this._applyAdditiveBone('spine_03.x', breath * 0.6, torsoTurn * 0.4, -torsoSway * 0.4);
+        this._applyAdditiveBone('neck.x', breath * 0.4, Math.sin(elapsed * 0.55) * 0.015, 0);
         this._applyAdditiveBone(
             'head.x',
             this.currentHead.pitch + nodWave + talkHead,
-            Math.sin(elapsed * 0.8) * 0.02,
-            this.currentHead.tilt
+            Math.sin(elapsed * 0.8) * 0.032,
+            this.currentHead.tilt + Math.cos(elapsed * 0.6) * 0.014
         );
 
-        this._applyAdditiveBone('shoulder.l', 0, 0, pose.shoulderL);
-        this._applyAdditiveBone('shoulder.r', 0, 0, -pose.shoulderR);
-        this._applyAdditiveBone('arm_stretch.l', pose.armLX, pose.armLY, pose.armLZ);
-        this._applyAdditiveBone('arm_stretch.r', pose.armRX, pose.armRY, pose.armRZ);
-        this._applyAdditiveBone('forearm_stretch.l', pose.foreLX, 0, 0);
-        this._applyAdditiveBone('forearm_stretch.r', pose.foreRX, 0, 0);
+        this._applyAdditiveBone('shoulder.l', 0, 0, pose.shoulderL + breath * 0.8);
+        this._applyAdditiveBone('shoulder.r', 0, 0, -pose.shoulderR - breath * 0.8);
+        this._applyAdditiveBone('arm_stretch.l', pose.armLX + idleArmSway, pose.armLY, pose.armLZ);
+        this._applyAdditiveBone('arm_stretch.r', pose.armRX - idleArmSway, pose.armRY, pose.armRZ);
+        this._applyAdditiveBone('forearm_stretch.l', pose.foreLX + idleArmSway * 1.2, 0, 0);
+        this._applyAdditiveBone('forearm_stretch.r', pose.foreRX - idleArmSway * 1.2, 0, 0);
         this._applyAdditiveBone('hand.l', pose.handLX, 0, pose.handLZ);
         this._applyAdditiveBone('hand.r', pose.handRX, 0, pose.handRZ);
 

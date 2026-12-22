@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
+from .onnx_inference import OnnxCropDiseaseRunner
+
 LOW_CONFIDENCE_MSG_TE = "ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి స్పష్టమైన సమాచారం ఇవ్వండి లేదా మరో ఫోటో పంపండి."
 
 CROP_TELUGU_NAMES = {
@@ -41,6 +43,7 @@ class CropDiagnosisEngine:
         self.class_names: List[str] = self.knowledge_base.get("classes", [])
         self.diseases: Dict[str, Any] = self.knowledge_base.get("diseases", {})
         self.vision_model = os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        self.onnx_runner = OnnxCropDiseaseRunner()
 
     @staticmethod
     def compute_image_hash(image_bytes: bytes) -> str:
@@ -464,13 +467,64 @@ class CropDiagnosisEngine:
         if online_verify:
             result = self.analyze_online_gemini_3stage(image_bytes, quality, crop_hint=crop_hint)
 
-        # Stage 2 & 3 Offline/Local with Original vs Enhanced comparison for low clarity
+        # Stage 2 & 3 Offline/Local with ONNX ML when trained, else crop-constrained fallback
         if result is None:
+            onnx_crop = self.onnx_runner.predict_crop(image_bytes)
             orig_feat = self._extract_visual_features(image_bytes)
-            crop_id = self._stage2_identify_crop_local(orig_feat, crop_hint=crop_hint)
-            result = self._stage3_diagnose_constrained(
-                crop_id["identified_crop"], orig_feat, quality, keras_model, preprocess_fn, model_to_kb_map, image_bytes
-            )
+            if onnx_crop and onnx_crop.get("candidates"):
+                top_c = onnx_crop["candidates"][0]
+                crop_id = {
+                    "identified_crop": top_c["crop"],
+                    "crop_te": CROP_TELUGU_NAMES.get(top_c["crop"], top_c["crop"]),
+                    "crop_confirmed": top_c["confidence_percent"] >= 70.0 or bool(crop_hint),
+                    "crop_candidates": [
+                        {**c, "crop_te": CROP_TELUGU_NAMES.get(c["crop"], c["crop"])}
+                        for c in onnx_crop["candidates"]
+                    ],
+                }
+            else:
+                crop_id = self._stage2_identify_crop_local(orig_feat, crop_hint=crop_hint)
+
+            onnx_dis = self.onnx_runner.predict_disease(image_bytes, crop_filter=crop_id["identified_crop"])
+            if onnx_dis and onnx_dis.get("top_predictions"):
+                top_d = onnx_dis["top_predictions"][0]
+                cls_name = top_d["class_name"]
+                info = self.diseases.get(cls_name, {})
+                conf_pct = top_d["confidence_percent"]
+                is_healthy = bool(info.get("is_healthy", "healthy" in cls_name.lower()))
+                uncertain = conf_pct < 55.0 or quality["quality_label"] in ("Low", "Very Low")
+                result = {
+                    "engine": onnx_dis["model_name"],
+                    "model_name": onnx_dis["model_name"],
+                    "model_version": onnx_dis["model_version"],
+                    "inference_ms": onnx_dis["inference_ms"],
+                    "mode": "offline",
+                    "diagnosis_state": "healthy" if is_healthy else ("uncertain" if uncertain else "recognized_disease"),
+                    "crop_health": "Healthy" if is_healthy else ("Possible problem detected" if uncertain else "Unhealthy"),
+                    "uncertain": uncertain,
+                    "class_name": cls_name,
+                    "crop": info.get("crop", crop_id["identified_crop"]),
+                    "disease": info.get("disease", cls_name),
+                    "confidence": round(conf_pct / 100.0, 4),
+                    "confidence_percent": conf_pct,
+                    "confidence_level": self._confidence_level_label(conf_pct),
+                    "severity": "None" if is_healthy else ("Moderate" if conf_pct >= 50 else "Mild"),
+                    "is_healthy": is_healthy,
+                    "scientific_name": info.get("scientific_name"),
+                    "symptoms": info.get("symptoms", ""),
+                    "cause": info.get("scientific_name") or "",
+                    "treatment": info.get("treatment", {}),
+                    "prevention": info.get("prevention", ""),
+                    "fertilizer": info.get("fertilizer", ""),
+                    "top_predictions": onnx_dis["top_predictions"],
+                }
+            else:
+                result = self._stage3_diagnose_constrained(
+                    crop_id["identified_crop"], orig_feat, quality, keras_model, preprocess_fn, model_to_kb_map, image_bytes
+                )
+                result["model_name"] = "local_3stage_heuristic_fallback"
+                result["model_version"] = "0.0.0-untrained"
+
             result["identified_crop"] = crop_id["identified_crop"]
             result["crop_te"] = crop_id["crop_te"]
             result["crop_confirmed"] = crop_id["crop_confirmed"]

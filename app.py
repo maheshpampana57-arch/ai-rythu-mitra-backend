@@ -148,7 +148,11 @@ async def ping():
 @app.get("/api/health")
 async def health_check():
     """Health check endpoint."""
-    return {"status": "ok", "model_loaded": model is not None or True}  # prototype always ready
+    return {
+        "status": "ok",
+        "model_loaded": model is not None or diagnosis_engine.onnx_runner.disease_sess is not None,
+        "onnx_status": diagnosis_engine.onnx_runner.status(),
+    }
 
 @app.get("/api/classes")
 async def get_classes():

@@ -3,10 +3,10 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=7';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=7';
-import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=7';
-import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=7';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=9';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=9';
+import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=9';
+import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=9';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -493,6 +493,7 @@ class RythuMitraApp {
                 this.appendTranscript('assistant', data.text, true);
                 this.avatar?.applyConversationalTurn(data.text, this.currentState);
             } else if (data.type === 'turn_complete') {
+                this.audio?.endTurn();
                 if (this.audio?.isAssistantPlaying) {
                     this.pendingTurnComplete = true;
                 } else {

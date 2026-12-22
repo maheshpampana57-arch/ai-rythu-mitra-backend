@@ -56,13 +56,15 @@ export class VoiceAudioEngine {
         this.isCapturing = false;
 
         // VAD & echo-safe barge-in parameters
-        this.speechThreshold = 0.018;
-        this.bargeInThreshold = 0.075;
-        this.bargeInConsecutiveRequired = 3; // ~120ms sustained speech to prevent echo cutoffs
+        this.speechThreshold = 0.020;
+        this.bargeInThreshold = 0.080;
+        this.bargeInConsecutiveRequired = 4; // ~160ms sustained speech to prevent echo cutoffs
         this._bargeInFrames = 0;
-        this.hangoverMs = 900;
+        this.hangoverMs = 950;
         this.isSpeakingUser = false;
         this.lastSpeechAt = 0;
+        this.lastAssistantAudioAt = 0;
+        this.echoGuardMs = 400; // keep echo guard active 400ms after chunk ends
 
         // Playback scheduling & adaptive jitter buffer
         this.nextPlayTime = 0;
@@ -70,8 +72,8 @@ export class VoiceAudioEngine {
         this.isAssistantPlaying = false;
         this._levelRaf = null;
 
-        this.initialJitterSec = 0.140; // 140ms pre-buffer absorbs Gemini chunk jitter cleanly
-        this.recoveryJitterSec = 0.060;
+        this.initialJitterSec = 0.220; // 220ms pre-buffer absorbs Gemini Live chunk jitter
+        this.recoveryJitterSec = 0.045;
         this.currentTurnId = 0;
         this.isTurnActive = false;
 
@@ -180,7 +182,8 @@ export class VoiceAudioEngine {
         this.onMicLevel(Math.min(1, rms * 6));
 
         const now = performance.now();
-        if (this.isAssistantPlaying) {
+        const echoProtected = this.isAssistantPlaying || (now - this.lastAssistantAudioAt < this.echoGuardMs);
+        if (echoProtected) {
             if (rms >= this.bargeInThreshold) {
                 this._bargeInFrames += 1;
                 if (this._bargeInFrames >= this.bargeInConsecutiveRequired && !this.isSpeakingUser) {
@@ -254,6 +257,13 @@ export class VoiceAudioEngine {
         this.isTurnActive = true;
     }
 
+    endTurn() {
+        this.isTurnActive = false;
+        if (this.activeSources.size === 0) {
+            this.nextPlayTime = 0;
+        }
+    }
+
     markUserSpeechEnd() {
         this.metrics.lastUserSpeechEndAt = performance.now();
     }
@@ -305,7 +315,7 @@ export class VoiceAudioEngine {
         source.connect(this.analyser);
 
         const now = this.playCtx.currentTime;
-        if (this.nextPlayTime === 0 || !this.isAssistantPlaying) {
+        if (this.nextPlayTime === 0) {
             this.nextPlayTime = now + this.initialJitterSec;
             if (this.metrics.lastUserSpeechEndAt > 0) {
                 this.metrics.lastResponseLatencyMs = Math.round(nowPerf - this.metrics.lastUserSpeechEndAt);
@@ -320,13 +330,17 @@ export class VoiceAudioEngine {
         this.nextPlayTime += audioBuffer.duration;
         this.activeSources.add(source);
         this.isAssistantPlaying = true;
+        this.lastAssistantAudioAt = performance.now();
         this.metrics.chunksPlayed += 1;
 
         source.onended = () => {
             this.activeSources.delete(source);
+            this.lastAssistantAudioAt = performance.now();
             if (this.activeSources.size === 0) {
                 this.isAssistantPlaying = false;
-                this.nextPlayTime = 0;
+                if (!this.isTurnActive) {
+                    this.nextPlayTime = 0;
+                }
                 this.onPlaybackEnded();
             }
         };
