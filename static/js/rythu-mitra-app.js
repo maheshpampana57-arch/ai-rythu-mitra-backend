@@ -3,10 +3,10 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=9';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=9';
-import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=9';
-import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=9';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=10';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=10';
+import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=10';
+import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=10';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -207,6 +207,7 @@ class RythuMitraApp {
             ctxConfidenceBadge: $('ctxConfidenceBadge'),
             ctxSeverityBadge: $('ctxSeverityBadge'),
             ctxModeBadge: $('ctxModeBadge'),
+            ctxPlainSummary: $('ctxPlainSummary'),
             ctxCropCandidates: $('ctxCropCandidates'),
             ctxComparisonNote: $('ctxComparisonNote'),
             ctxUncertaintyNote: $('ctxUncertaintyNote'),
@@ -214,8 +215,12 @@ class RythuMitraApp {
             ctxCause: $('ctxCause'),
             ctxOtherDiagnoses: $('ctxOtherDiagnoses'),
             ctxSmartQuestions: $('ctxSmartQuestions'),
+            ctxScientificText: $('ctxScientificText'),
             ctxTreatmentList: $('ctxTreatmentList'),
             ctxVideoList: $('ctxVideoList'),
+            ctxAdvisoryBody: $('ctxAdvisoryBody'),
+            readAloudBtn: $('readAloudBtn'),
+            advisoryBtn: $('advisoryBtn'),
             saveDiagnosisBtn: $('saveDiagnosisBtn'),
             openHistoryBtn: $('openHistoryBtn'),
             historyBtn: $('historyBtn'),
@@ -267,9 +272,12 @@ class RythuMitraApp {
             this._syncLowDataButton();
         });
         this.els.doneCameraBtn.addEventListener('click', () => this.closeCameraModal());
-        this.els.closeCtxPanelBtn.addEventListener('click', () =>
-            this.els.visualContextPanel.classList.add('hidden')
-        );
+        this.els.closeCtxPanelBtn.addEventListener('click', () => {
+            this.els.visualContextPanel.classList.add('hidden');
+            document.body.classList.remove('has-context-panel');
+        });
+        this.els.readAloudBtn?.addEventListener('click', () => this._readDiagnosisAloud());
+        this.els.advisoryBtn?.addEventListener('click', () => this._openStandaloneAdvisory());
         this.els.saveDiagnosisBtn.addEventListener('click', () => this._saveCurrentDiagnosis());
         this.els.openHistoryBtn.addEventListener('click', () => this._openHistoryModal());
         this.els.historyBtn.addEventListener('click', () => this._openHistoryModal());
@@ -345,12 +353,12 @@ class RythuMitraApp {
 
         if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
             this.els.offlineInputBar.classList.remove('hidden');
-            this.els.networkBadge.className = 'status-badge warning';
-            this.els.networkBadge.textContent = `● Low Data Mode Enabled (${metrics.lastRttMs}ms)`;
+            this.els.networkBadge.className = 'status-badge subtle-lowdata';
+            this.els.networkBadge.textContent = '● తక్కువ డేటా మోడ్';
         } else if (mode === NETWORK_MODES.OFFLINE) {
             this.els.offlineInputBar.classList.remove('hidden');
             this.els.networkBadge.className = 'status-badge offline';
-            this.els.networkBadge.textContent = '● Offline Mode';
+            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్';
         } else if (this.isOnline) {
             this._syncOfflineHistory();
         }
@@ -360,13 +368,13 @@ class RythuMitraApp {
         const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
         if (mode === NETWORK_MODES.OFFLINE || !this.isOnline) {
             this.els.networkBadge.className = 'status-badge offline';
-            this.els.networkBadge.textContent = '● Offline Mode (ఆఫ్‌లైన్)';
+            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్';
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
         if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
-            this.els.networkBadge.className = 'status-badge warning';
-            this.els.networkBadge.textContent = '● Low Data Mode Enabled (లో-డేటా)';
+            this.els.networkBadge.className = 'status-badge subtle-lowdata';
+            this.els.networkBadge.textContent = '● తక్కువ డేటా మోడ్';
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
@@ -956,8 +964,54 @@ class RythuMitraApp {
         }
         this.els.ctxUncertaintyNote.classList.toggle('hidden', !lowConf);
 
+        this.els.noticeBanner.classList.remove('visible');
         this.els.visualContextPanel.classList.remove('hidden');
+        document.body.classList.add('has-context-panel');
+
+        if (this.els.ctxPlainSummary) {
+            const cropTe = pred.crop_te || pred.crop || 'పంట';
+            if (pred.is_healthy) {
+                this.els.ctxPlainSummary.textContent = `మీరు పంపిన ఫోటోలో ${cropTe} మొక్క ఆరోగ్యంగా కనిపిస్తోంది.`;
+            } else if (lowConf) {
+                this.els.ctxPlainSummary.textContent = `మీరు పంపిన ఫోటోలో ${cropTe} మొక్క కనిపిస్తోంది. ఆకులపై లక్షణాలు ఉన్నప్పటికీ స్పష్టమైన నిర్ధారణ కోసం మరింత పరిశీలన అవసరం.`;
+            } else {
+                this.els.ctxPlainSummary.textContent = `మీరు పంపిన ఫోటోలో ${cropTe} మొక్కలో "${pred.disease}" లక్షణాలు కనిపిస్తున్నాయి.`;
+            }
+        }
+        if (this.els.ctxScientificText) {
+            this.els.ctxScientificText.textContent =
+                `Model: ${pred.model_name || pred.engine || 'CropDoc'} (${pred.model_version || 'local'}) | ` +
+                `Scientific Name: ${pred.scientific_name || 'N/A'} | Confidence: ${pred.confidence_percent ?? 0}%`;
+        }
+
         this._switchTreatmentTab('organic');
+    }
+
+    _readDiagnosisAloud() {
+        const pred = this._activePrediction;
+        if (!pred) return;
+        const summary = this.els.ctxPlainSummary?.textContent || '';
+        const text = `${summary} ${pred.symptoms || ''} ${pred.prevention || ''}`.trim();
+        this.avatar?.applyConversationalTurn(text, 'diagnosis_explanation');
+        this._speakLocalFallback(text);
+    }
+
+    async _openStandaloneAdvisory() {
+        if (!this._activePrediction) {
+            this._activePrediction = {
+                crop: this.sessionMemory.crop_name || 'Tomato',
+                crop_te: this.sessionMemory.crop_name || 'టమాటా',
+                disease: 'పంట సంరక్షణ సలహాలు',
+                crop_health: 'Advisory',
+                confidence_percent: 100,
+                severity: 'None',
+                is_healthy: true,
+                symptoms: 'విత్తనం నుండి కోత వరకు పూర్తి దశలవారీ సూచనలు మరియు తదుపరి పంట ప్రణాళిక.',
+                treatment: { organic: ['మట్టి పరీక్ష మరియు సేంద్రియ ఎరువులు పాటించండి.'], chemical: [] },
+            };
+        }
+        this._showVisualContext(this._activePrediction, this.isOnline ? 'online' : 'offline', { crop_confirmed: true }, []);
+        await this._switchTreatmentTab('lifecycle');
     }
 
     async _confirmCropCandidate(cropName) {
@@ -988,23 +1042,43 @@ class RythuMitraApp {
 
         const listEl = this.els.ctxTreatmentList;
         const videoEl = this.els.ctxVideoList;
+        const advEl = this.els.ctxAdvisoryBody;
+        listEl.classList.add('hidden');
+        videoEl.classList.add('hidden');
+        advEl?.classList.add('hidden');
+
         if (tab === 'videos') {
-            listEl.classList.add('hidden');
             videoEl.classList.remove('hidden');
             await this._loadReferenceVideos(pred.crop, pred.disease);
             return;
         }
+        if (tab === 'lifecycle') {
+            advEl?.classList.remove('hidden');
+            await this._loadCropLifecycle(pred.crop);
+            return;
+        }
+        if (tab === 'nextcrop') {
+            advEl?.classList.remove('hidden');
+            this._renderNextCropPlanner(pred.crop);
+            return;
+        }
 
-        videoEl.classList.add('hidden');
         listEl.classList.remove('hidden');
         listEl.innerHTML = '';
         const treatment = pred.treatment || {};
+        const isUncertain = Boolean(pred.uncertain) || Number(pred.confidence_percent ?? 0) < 55;
         let items = [];
         if (tab === 'organic') {
-            items = Array.isArray(treatment.organic) ? treatment.organic : [];
+            items = Array.isArray(treatment.organic) ? [...treatment.organic] : [];
+            items.push('దెబ్బతిన్న ఆకులను తొలగించి పొలం శుభ్రంగా ఉంచండి (నివారణ & శానిటేషన్).');
         } else if (tab === 'chemical') {
-            items = Array.isArray(treatment.chemical) ? treatment.chemical : [];
-            items.push('దయచేసి నమోదైన ఉత్పత్తి లేబుల్‌పై ఉన్న మోతాదు మరియు నిరీక్షణ కాలాన్ని (waiting period) తనిఖీ చేసి వాడండి.');
+            if (isUncertain) {
+                items.push('వ్యాధి నిర్ధారణ ఇంకా ఖచ్చితం కాలేదు కాబట్టి ఇప్పుడు రసాయన మందులు సూచించబడవు. దయచేసి ముందుగా స్పష్టమైన ఫోటో లేదా వ్యవసాయ అధికారి (AEO) సలహా తీసుకోండి.');
+            } else {
+                items = Array.isArray(treatment.chemical) ? [...treatment.chemical] : [];
+                items.push('నమోదైన ఉత్పత్తి లేబుల్‌పై ఉన్న మోతాదు, వాడే విధానం మరియు కోతకు ముందు నిరీక్షణ కాలాన్ని (PHI) తప్పకుండా పరిశీలించండి.');
+                items.push('ఒకేసారి అనేక మందులను అధికారుల సలహా లేకుండా కలపకండి.');
+            }
         } else {
             if (pred.prevention) items.push(pred.prevention);
             if (pred.fertilizer) items.push(`ఎరువుల సూచన: ${pred.fertilizer}`);
@@ -1022,6 +1096,62 @@ class RythuMitraApp {
             li.textContent = item;
             listEl.appendChild(li);
         }
+    }
+
+    async _loadCropLifecycle(crop) {
+        const advEl = this.els.ctxAdvisoryBody;
+        if (!advEl) return;
+        advEl.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted)">పంట దశల సలహాలు లోడ్ అవుతున్నాయి...</div>';
+        try {
+            const res = await fetch(`/api/advisory/lifecycle?crop=${encodeURIComponent(crop || 'Tomato')}`);
+            const data = await res.json();
+            advEl.innerHTML = `<div style="font-size:0.8rem;font-weight:600;color:var(--accent-gold);margin-bottom:6px;">${data.crop_te} — విత్తనం నుండి కోత వరకు పూర్తి సలహాలు</div>`;
+            for (const st of data.stages || []) {
+                const card = document.createElement('div');
+                card.className = 'advisory-card';
+                card.innerHTML = `<h4>${st.title_te}</h4><ul>${st.tips_te.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+                advEl.appendChild(card);
+            }
+        } catch {
+            advEl.textContent = 'సలహాలు లోడ్ కాలేదు.';
+        }
+    }
+
+    _renderNextCropPlanner(prevCrop) {
+        const advEl = this.els.ctxAdvisoryBody;
+        if (!advEl) return;
+        advEl.innerHTML = `
+            <div style="font-size:0.8rem;font-weight:600;color:var(--accent-gold);margin-bottom:6px;">తర్వాత ఏ పంట వేస్తే మంచిది? (పంట మార్పిడి)</div>
+            <div class="next-crop-form">
+                <input id="ncPrevCrop" value="${prevCrop || 'Tomato'}" placeholder="గత పంట">
+                <select id="ncWater"><option value="Medium">మధ్యస్థ నీరు</option><option value="Low">తక్కువ నీరు</option><option value="High">ఎక్కువ నీరు</option></select>
+                <select id="ncSeason"><option value="Kharif">ఖరీఫ్</option><option value="Rabi">రబీ</option><option value="Summer">వేసవి</option></select>
+                <button id="ncPlanBtn" class="btn-chip" type="button">సూచనలు చూడు</button>
+            </div>
+            <div id="ncResults"></div>
+        `;
+        const runPlan = async () => {
+            const pc = document.getElementById('ncPrevCrop')?.value || 'Tomato';
+            const wt = document.getElementById('ncWater')?.value || 'Medium';
+            const sn = document.getElementById('ncSeason')?.value || 'Kharif';
+            const resEl = document.getElementById('ncResults');
+            if (!resEl) return;
+            try {
+                const r = await fetch('/api/advisory/next-crop', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ previous_crop: pc, water_availability: wt, season: sn }),
+                });
+                const d = await r.json();
+                resEl.innerHTML = (d.options || []).map((o) =>
+                    `<div class="advisory-card"><h4>${o.crop_te}</h4><div>${o.reason_te}</div><div style="color:var(--text-muted);margin-top:3px;">నీరు: ${o.water_need_te} • సమయం: ${o.sowing_window_te}</div></div>`
+                ).join('') + `<div style="font-size:0.72rem;color:var(--text-muted);">${d.disclaimer_te || ''}</div>`;
+            } catch {
+                resEl.textContent = 'ప్రణాళిక లోడ్ కాలేదు.';
+            }
+        };
+        document.getElementById('ncPlanBtn')?.addEventListener('click', runPlan);
+        runPlan();
     }
 
     async _loadReferenceVideos(crop, disease) {

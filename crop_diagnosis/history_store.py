@@ -67,6 +67,22 @@ class FarmerHistoryStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS crop_profiles (
+                    farmer_id TEXT PRIMARY KEY,
+                    crop_name TEXT,
+                    variety TEXT,
+                    sowing_date TEXT,
+                    field_size TEXT,
+                    soil_type TEXT,
+                    irrigation_method TEXT,
+                    current_stage TEXT,
+                    location_district TEXT,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
 
     def compare_with_previous(self, farmer_id: str, crop: str, new_disease: str, new_severity: str, is_healthy: bool) -> Dict[str, Any]:
         """Compare a new scan against the farmer's latest prior scan for the same crop."""
@@ -192,3 +208,35 @@ class FarmerHistoryStore:
                 (selected_treatment, follow_up_notes, record_id),
             )
             return cur.rowcount > 0
+
+    def save_crop_profile(self, farmer_id: str, profile: Dict[str, Any]) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO crop_profiles (
+                    farmer_id, crop_name, variety, sowing_date, field_size,
+                    soil_type, irrigation_method, current_stage, location_district, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    farmer_id,
+                    profile.get("crop_name", ""),
+                    profile.get("variety", ""),
+                    profile.get("sowing_date", ""),
+                    profile.get("field_size", ""),
+                    profile.get("soil_type", ""),
+                    profile.get("irrigation_method", ""),
+                    profile.get("current_stage", ""),
+                    profile.get("location_district", ""),
+                    now_iso,
+                ),
+            )
+
+    def get_crop_profile(self, farmer_id: str = "default_farmer") -> Dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM crop_profiles WHERE farmer_id = ?",
+                (farmer_id,),
+            ).fetchone()
+        return dict(row) if row else {"farmer_id": farmer_id}

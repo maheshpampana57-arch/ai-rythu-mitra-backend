@@ -17,7 +17,13 @@ from PIL import Image
 from pydantic import BaseModel
 from typing import Any, Dict, List, Optional
 
-from crop_diagnosis import CropDiagnosisEngine, FarmerHistoryStore, ReferenceVideoService
+from crop_diagnosis import (
+    CropDiagnosisEngine,
+    FarmerHistoryStore,
+    ReferenceVideoService,
+    get_crop_lifecycle,
+    plan_next_crop,
+)
 from voice_ws import init_voice_router, router as voice_router
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
@@ -446,6 +452,51 @@ async def get_reference_videos(
     online: bool = Query(True),
 ):
     return video_service.get_videos_for_diagnosis(crop=crop, disease=disease, online=online, limit=3)
+
+
+class NextCropRequest(BaseModel):
+    previous_crop: str = "Tomato"
+    soil_type: str = "Red/Loam"
+    water_availability: str = "Medium"
+    season: str = "Kharif"
+
+
+class CropProfileRequest(BaseModel):
+    farmer_id: str = "default_farmer"
+    crop_name: str = ""
+    variety: str = ""
+    sowing_date: str = ""
+    field_size: str = ""
+    soil_type: str = ""
+    irrigation_method: str = ""
+    current_stage: str = ""
+    location_district: str = ""
+
+
+@app.get("/api/advisory/lifecycle")
+async def advisory_lifecycle(crop: str = Query("Tomato")):
+    return get_crop_lifecycle(crop)
+
+
+@app.post("/api/advisory/next-crop")
+async def advisory_next_crop(payload: NextCropRequest):
+    return plan_next_crop(
+        previous_crop=payload.previous_crop,
+        soil_type=payload.soil_type,
+        water_availability=payload.water_availability,
+        season=payload.season,
+    )
+
+
+@app.get("/api/profile/crop")
+async def get_crop_profile(farmer_id: str = Query("default_farmer")):
+    return history_store.get_crop_profile(farmer_id)
+
+
+@app.post("/api/profile/crop")
+async def save_crop_profile(payload: CropProfileRequest):
+    history_store.save_crop_profile(payload.farmer_id, payload.model_dump())
+    return {"success": True, "profile": history_store.get_crop_profile(payload.farmer_id)}
 
 # ──────────────────────────────────────────
 # Serve Static Files & SPA Fallback

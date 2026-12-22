@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=8">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=10">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -54,11 +54,14 @@
             <div id="avatarStage" class="avatar-stage" aria-label="3D Rythu Mitra Assistant"></div>
             <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర 3D రూపాన్ని సిద్ధం చేస్తున్నాము...</div>
 
-            <!-- Contextual Diagnosis & Treatment Visual Panel (Milestone 3) -->
-            <aside id="visualContextPanel" class="context-panel hidden" aria-label="పంట నిర్ధారణ మరియు చికిత్స">
+            <!-- Contextual Farmer-Friendly Diagnosis & Advisory Panel (Milestone 8) -->
+            <aside id="visualContextPanel" class="context-panel hidden" aria-label="పంట నిర్ధారణ మరియు పూర్తి సలహాలు">
                 <div class="context-header">
                     <span id="ctxCropDisease" class="ctx-title">పంట పరీక్ష ఫలితం</span>
-                    <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
+                    <div style="display:flex;gap:6px;">
+                        <button id="readAloudBtn" class="btn-chip" type="button" title="తెలుగులో వినిపించు">🔊 వినిపించు</button>
+                        <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
+                    </div>
                 </div>
                 <div class="ctx-meta-row">
                     <span id="ctxHealthBadge" class="ctx-badge">-</span>
@@ -66,6 +69,7 @@
                     <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
                     <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
                 </div>
+                <div id="ctxPlainSummary" class="ctx-plain-summary"></div>
                 <div id="ctxCropCandidates" class="ctx-candidates hidden"></div>
                 <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
                 <p id="ctxUncertaintyNote" class="ctx-warning hidden">
@@ -75,14 +79,21 @@
                 <p id="ctxCause" class="ctx-cause hidden"></p>
                 <div id="ctxOtherDiagnoses" class="ctx-other hidden"></div>
                 <div id="ctxSmartQuestions" class="ctx-questions hidden"></div>
+                <details id="ctxScientificDetails" class="ctx-scientific-details">
+                    <summary>🔬 శాస్త్రీయ వివరాలు (Scientific Details)</summary>
+                    <p id="ctxScientificText" style="margin-top:4px;"></p>
+                </details>
                 <div class="ctx-tabs">
                     <button class="ctx-tab active" data-tab="organic" type="button">🌱 సేంద్రియ</button>
                     <button class="ctx-tab" data-tab="chemical" type="button">🧪 రసాయన</button>
                     <button class="ctx-tab" data-tab="prevention" type="button">🛡️ నివారణ</button>
                     <button class="ctx-tab" data-tab="videos" type="button">🎥 వీడియోలు</button>
+                    <button class="ctx-tab" data-tab="lifecycle" type="button">🌾 పూర్తి సలహాలు</button>
+                    <button class="ctx-tab" data-tab="nextcrop" type="button">🔄 తర్వాత పంట</button>
                 </div>
                 <ul id="ctxTreatmentList" class="ctx-list"></ul>
                 <div id="ctxVideoList" class="ctx-video-list hidden"></div>
+                <div id="ctxAdvisoryBody" class="hidden"></div>
                 <div class="ctx-footer-actions">
                     <button id="saveDiagnosisBtn" class="btn-chip" type="button">💾 నివేదిక సేవ్ చేయి</button>
                     <button id="openHistoryBtn" class="btn-chip" type="button">🕒 గత చరిత్ర</button>
@@ -123,6 +134,7 @@
                 <button id="startCallBtn" class="ctrl-btn primary" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
                 <button id="muteBtn" class="ctrl-btn secondary hidden" type="button">🔇 మ్యూట్</button>
                 <button id="cameraBtn" class="ctrl-btn secondary" type="button">📷 ఆకు ఫోటో</button>
+                <button id="advisoryBtn" class="ctrl-btn secondary" type="button">🌾 పంట సలహాలు</button>
                 <button id="historyBtn" class="ctrl-btn secondary" type="button">🕒 చరిత్ర</button>
                 <button id="endCallBtn" class="ctrl-btn danger hidden" type="button">📞 కాల్ ముగించు</button>
             </div>
@@ -197,7 +209,7 @@
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=9"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=10"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

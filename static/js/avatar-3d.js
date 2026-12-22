@@ -162,12 +162,13 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Scaled-down, well-framed upper-body + face view with generous headroom
-        const targetY = this._modelBox.min.y + size.y * 0.66;
-        const distance = aspect < 0.75 ? size.y * 1.28 : size.y * 1.18;
+        // Move avatar slightly downward into vertical center with generous headroom
+        const targetY = this._modelBox.min.y + size.y * 0.67;
+        const distance = aspect < 0.75 ? size.y * 1.24 : size.y * 1.15;
+        const lookY = aspect < 0.75 ? targetY + 0.04 : targetY + 0.07;
 
-        this.camera.position.set(center.x, targetY + 0.03, center.z + Math.max(1.38, distance));
-        this.camera.lookAt(center.x, targetY - 0.04, center.z);
+        this.camera.position.set(center.x, targetY + 0.08, center.z + Math.max(1.32, distance));
+        this.camera.lookAt(center.x, lookY, center.z);
     }
 
     _loadModel() {

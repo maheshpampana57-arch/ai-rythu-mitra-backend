@@ -108,6 +108,14 @@ html, body {
     color: var(--accent-gold);
 }
 
+.status-badge.subtle-lowdata {
+    color: #c8e6c9;
+    background: rgba(18, 40, 27, 0.72);
+    border-color: rgba(129, 199, 132, 0.35);
+    font-size: 0.72rem;
+    padding: 4px 9px;
+}
+
 .perm-badge.granted {
     color: var(--accent-glow);
 }
@@ -129,6 +137,28 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: center;
+    padding-top: 44px;
+    padding-bottom: 120px;
+    transition: width 0.25s ease, height 0.25s ease;
+}
+
+@media (min-width: 769px) {
+    body.has-context-panel .stage-wrapper {
+        width: 50%;
+        right: auto;
+    }
+}
+
+@media (max-width: 768px) {
+    .stage-wrapper {
+        padding-top: 52px;
+        padding-bottom: 140px;
+    }
+    body.has-context-panel .stage-wrapper {
+        height: 42dvh;
+        bottom: auto;
+        padding-bottom: 0;
+    }
 }
 
 .avatar-stage {
@@ -454,21 +484,21 @@ html, body {
 
 /* ─── Contextual Visual Diagnosis & Treatment Panel ─── */
 .context-panel {
-    position: absolute;
-    top: 74px;
+    position: fixed;
+    top: 66px;
     right: 18px;
     z-index: 25;
-    width: min(330px, 90vw);
-    max-height: 54vh;
+    width: min(560px, 46vw);
+    max-height: calc(100dvh - 230px);
     overflow-y: auto;
-    background: rgba(14, 34, 22, 0.88);
+    background: rgba(14, 34, 22, 0.92);
     border: 1px solid var(--surface-border);
     border-radius: 16px;
-    padding: 12px 14px;
+    padding: 14px 16px;
     backdrop-filter: blur(12px);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -555,13 +585,72 @@ html, body {
     gap: 4px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
     .context-panel {
-        top: 60px;
-        right: 50%;
-        transform: translateX(50%);
-        max-height: 36vh;
+        top: 43dvh;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        transform: none;
+        max-height: 35dvh;
     }
+}
+
+.ctx-plain-summary {
+    font-size: 0.84rem;
+    line-height: 1.5;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(76, 175, 80, 0.14);
+    border: 1px solid rgba(105, 240, 174, 0.28);
+    color: #e8f5e9;
+}
+
+.ctx-scientific-details {
+    font-size: 0.76rem;
+    color: #c8e6c9;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.ctx-scientific-details summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.advisory-card {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--surface-border);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    margin-bottom: 6px;
+}
+
+.advisory-card h4 {
+    color: var(--accent-gold);
+    margin-bottom: 4px;
+    font-size: 0.82rem;
+}
+
+.next-crop-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.next-crop-form select, .next-crop-form input {
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--surface-border);
+    background: rgba(11, 25, 17, 0.9);
+    color: var(--text-main);
+    font-size: 0.76rem;
+    font-family: inherit;
 }
 
 .ctx-compare {
