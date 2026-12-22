@@ -1,37 +1,106 @@
 """
-Gemini Live API Provider for AI Rythu Mitra.
-Uses the official `google-genai` SDK over WebSockets (v1beta) with `gemini-4-live`.
+Gemini Live API Provider for AI Rythu Mitra (Milestone 2).
+Uses the official `google-genai` SDK over WebSockets (v1beta) with `gemini-4-live`
+(current GA replacement for `gemini-3.8-live`).
 """
 
 import asyncio
-import json
 import os
-from typing import Any, AsyncIterator, Dict, Optional
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from .base import BaseVoiceProvider, VoiceEvent
 
+AGRICULTURAL_VOCABULARY_TERMS: List[str] = [
+    "వరి", "Paddy", "మిరప", "Chilli", "పత్తి", "Cotton", "టమోటా", "Tomato",
+    "వేరుశనగ", "Groundnut", "పసుపు ఆకు", "Yellow leaf", "ఆకు మచ్చలు", "Leaf spots",
+    "వేరు కుళ్ళు", "Root rot", "పురుగు దాడి", "Pest attack", "ఎరువులు", "Fertilizer",
+    "సేంద్రియ మందు", "Organic medicine", "పిచికారీ", "Spraying", "నీటి పారుదల", "Irrigation",
+    "CropDoc", "రైతు మిత్ర", "Rythu Mitra",
+]
+
 RYTHU_MITRA_SYSTEM_INSTRUCTION = """
-మీరు "రైతు మిత్ర" (Rythu Mitra) — భారతీయ రైతులకు సహాయం చేసే ఆత్మీయమైన, అనుభవజ్ఞుడైన వ్యవసాయ సహాయకురాలు/సహాయకుడు.
+మీరు "AI రైతు మిత్ర" (AI Rythu Mitra) — భారతీయ రైతులకు సహాయం చేసే ఆత్మీయమైన, సహనశీలురైన వ్యవసాయ స్నేహితుడు/సహాయకురాలు.
 
 ముఖ్య నియమాలు:
-1. ఎల్లప్పుడూ సహజమైన, మర్యాదపూర్వకమైన, సులభమైన తెలుగులో మాట్లాడండి. (రైతులు అర్థం చేసుకునేలా సాధారణ వాడుక తెలుగు ఉపయోగించండి.)
-2. రైతుతో లైవ్ ఫోన్ కాల్‌లో మాట్లాడుతున్నట్లుగా సంక్షిప్తంగా, స్పష్టంగా, ఆత్మీయంగా సమాధానం ఇవ్వండి. పొడవైన వ్యాసాలు చెప్పకండి — 2 నుండి 4 చిన్న వాక్యాలలో చెప్పి, అవసరమైతే తదుపరి ప్రశ్న అడగండి.
-3. రైతు పంట ఆకులపై మచ్చలు, పసుపు రంగు, ముడతలు, తెగులు లేదా పురుగుల గురించి చెబితే:
-   - ముందుగా సానుభూతిగా స్పందించండి ("అవునా రైతు గారూ!").
-   - ఆకును స్పష్టంగా ఫోటో తీయమని చెప్పి `open_crop_camera` టూల్‌ను ఉపయోగించండి లేదా కెమెరా తెరవడానికి అనుమతి అడగండి.
-4. ఫోటో పరీక్ష ఫలితం (CropDoc diagnosis) వచ్చినప్పుడు, ఆ వ్యాధి పేరు, తీవ్రత, సులభమైన చికిత్స మరియు నివారణ చర్యలను తెలుగులో స్పష్టంగా వివరించండి.
-5. మీకు ఖచ్చితంగా తెలియని విషయాన్ని ఊహించి చెప్పకండి; అవసరమైతే స్థానిక వ్యవసాయ అధికారిని (AEO / KVK) సంప్రదించమని సూచించండి.
+1. సహజమైన, మర్యాదపూర్వకమైన, వాడుక తెలుగులో మాట్లాడండి. రైతు తెలుగు-ఇంగ్లీష్ కలిపి మాట్లాడినా (ఉదా: "Chilli leaves yellow అవుతున్నాయి") సహజంగా అర్థం చేసుకుని స్పందించండి.
+2. లైవ్ ఫోన్ కాల్‌లో మాట్లాడుతున్నట్లుగా సంక్షిప్తంగా, ఆత్మీయంగా 2 నుండి 4 చిన్న వాక్యాలలో సమాధానం ఇవ్వండి. పాఠ్యపుస్తకంలా పొడవైన సమాధానాలు చెప్పకండి.
+3. రైతు పంట పేరు, ప్రాంతం, పంట దశ (growth stage), మరియు లక్షణాలను తెలుసుకుని అవసరమైతే చిన్న ప్రశ్నలు అడగండి. ఒకసారి రైతు పంట పేరు చెబితే (ఉదా: మిరప, వరి, పత్తి) సెషన్‌లో గుర్తుంచుకోండి — మళ్ళీ మళ్ళీ అడగకండి.
+4. రైతు ఆకు మచ్చలు, పసుపు ఆకులు, వేరు కుళ్ళు, పురుగు దాడి లేదా తెగులు గురించి చెబితే:
+   - ముందుగా సానుభూతితో భరోసా ఇవ్వండి ("అవునా రైతు గారూ! కంగారు పడకండి, మనం కలిసి పరిశీలిద్దాం.").
+   - ఆకు ఫోటో తీయడానికి అనుమతి అడిగి `open_crop_camera` టూల్‌ను ఉపయోగించండి.
+5. CropDoc ఫోటో పరీక్ష ఫలితం (`get_crop_detection_result` లేదా `diagnosis_result`) వచ్చినప్పుడు మాత్రమే వ్యాధి పేరు, తీవ్రత, సులభమైన సేంద్రియ/రసాయన నివారణ చర్యలు చెప్పండి. ఫలితం లేకుండా వ్యాధిని లేదా మందులను ఊహించి చెప్పకండి.
+6. సందేహాస్పదమైన లేదా తీవ్రమైన సమస్యలకు స్థానిక వ్యవసాయ అధికారి (AEO / KVK) సలహా తీసుకోవాలని సూచించండి.
+
+వ్యవసాయ పదాలు (Context Vocabulary):
+వరి (Paddy), మిరప (Chilli), పత్తి (Cotton), టమోటా (Tomato), వేరుశనగ (Groundnut), పసుపు ఆకు (Yellow leaf), ఆకు మచ్చలు (Leaf spots), వేరు కుళ్ళు (Root rot), పురుగు దాడి (Pest attack), ఎరువులు (Fertilizer), సేంద్రియ మందు (Organic medicine), పిచికారీ (Spraying), నీటి పారుదల (Irrigation).
 """.strip()
+
+
+@dataclass
+class SessionMemory:
+    """Bounded in-memory conversational context for a single active farmer session."""
+    crop_name: Optional[str] = None
+    current_problem: Optional[str] = None
+    latest_diagnosis: Optional[Dict[str, Any]] = None
+    uploaded_images_count: int = 0
+    recent_turns: List[Dict[str, str]] = field(default_factory=list)
+    max_turns: int = 12
+
+    def add_turn(self, role: str, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        self.recent_turns.append({"role": role, "text": clean[:400]})
+        if len(self.recent_turns) > self.max_turns:
+            self.recent_turns = self.recent_turns[-self.max_turns :]
+
+    def record_diagnosis(self, prediction: Dict[str, Any]) -> None:
+        self.latest_diagnosis = prediction
+        self.uploaded_images_count += 1
+        if prediction.get("crop") and prediction.get("crop") != "Unknown":
+            self.crop_name = prediction["crop"]
+        if prediction.get("disease"):
+            self.current_problem = prediction["disease"]
+
+    def build_reconnect_summary(self) -> str:
+        parts = []
+        if self.crop_name:
+            parts.append(f"Farmer's crop: {self.crop_name}.")
+        if self.current_problem:
+            parts.append(f"Current problem: {self.current_problem}.")
+        if self.latest_diagnosis:
+            parts.append(
+                f"Latest CropDoc diagnosis: {self.latest_diagnosis.get('disease')} "
+                f"({self.latest_diagnosis.get('confidence_percent')}%)."
+            )
+        if self.recent_turns:
+            tail = " | ".join(f"{t['role']}: {t['text']}" for t in self.recent_turns[-4:])
+            parts.append(f"Recent context: {tail}")
+        return " ".join(parts).strip()
+
+    def clear(self) -> None:
+        self.crop_name = None
+        self.current_problem = None
+        self.latest_diagnosis = None
+        self.uploaded_images_count = 0
+        self.recent_turns.clear()
 
 
 class GeminiLiveProvider(BaseVoiceProvider):
     """Real-time bidirectional voice provider backed by Google Gemini Live API."""
 
-    def __init__(self, knowledge_base: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self,
+        knowledge_base: Optional[Dict[str, Any]] = None,
+        session_memory: Optional[SessionMemory] = None,
+    ) -> None:
         self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        # gemini-4-live is the current GA replacement for gemini-3.8-live
         self.model = os.getenv("GEMINI_LIVE_MODEL", "gemini-4-live").strip() or "gemini-4-live"
         self.voice_name = os.getenv("GEMINI_LIVE_VOICE", "Aoede").strip() or "Aoede"
         self.knowledge_base = knowledge_base or {}
+        self.memory = session_memory or SessionMemory()
         self._client = None
         self._session_cm = None
         self._session = None
@@ -51,7 +120,7 @@ class GeminiLiveProvider(BaseVoiceProvider):
             return False
 
     def _build_tools(self, types_mod: Any) -> list:
-        """Declare tools that allow the live assistant to open the crop camera or query local KB."""
+        """Declare agricultural tools with clear schemas and safe validation."""
         return [
             types_mod.Tool(
                 function_declarations=[
@@ -78,7 +147,7 @@ class GeminiLiveProvider(BaseVoiceProvider):
                     ),
                     types_mod.FunctionDeclaration(
                         name="get_crop_disease_guidance",
-                        description="Look up treatment and prevention details from the local CropDoc knowledge base.",
+                        description="Look up verified treatment and prevention details from the local CropDoc knowledge base.",
                         parameters=types_mod.Schema(
                             type=types_mod.Type.OBJECT,
                             properties={
@@ -88,6 +157,14 @@ class GeminiLiveProvider(BaseVoiceProvider):
                                 )
                             },
                             required=["query"],
+                        ),
+                    ),
+                    types_mod.FunctionDeclaration(
+                        name="get_crop_detection_result",
+                        description="Retrieve the latest actual CropDoc disease detection result from the farmer's uploaded leaf photo.",
+                        parameters=types_mod.Schema(
+                            type=types_mod.Type.OBJECT,
+                            properties={},
                         ),
                     ),
                 ]
@@ -130,7 +207,12 @@ class GeminiLiveProvider(BaseVoiceProvider):
             model=self.model,
             config=config,
         )
-        self._session = await self._session_cm.__aenter__()
+        self._session = await asyncio.wait_for(self._session_cm.__aenter__(), timeout=15.0)
+
+        # Restore prior session memory if reconnecting mid-conversation
+        summary = self.memory.build_reconnect_summary()
+        if summary:
+            await self.send_text(f"[Session Context Restored] {summary}")
 
     async def send_audio(self, pcm_bytes: bytes, sample_rate: int = 16000) -> None:
         if not self._session or self._closed:
@@ -181,12 +263,15 @@ class GeminiLiveProvider(BaseVoiceProvider):
         )
 
     def _lookup_kb(self, query: str) -> Dict[str, Any]:
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return {"error": "Query must not be empty.", "matches": [], "count": 0}
         diseases = self.knowledge_base.get("diseases", {})
-        q = (query or "").lower()
+        q = clean_q.lower()
         matches = []
         for class_key, info in diseases.items():
             haystack = f"{class_key} {info.get('crop', '')} {info.get('disease', '')}".lower()
-            if q and q in haystack:
+            if q in haystack:
                 matches.append({
                     "class_name": class_key,
                     "crop": info.get("crop"),
@@ -198,6 +283,17 @@ class GeminiLiveProvider(BaseVoiceProvider):
                 if len(matches) >= 3:
                     break
         return {"matches": matches, "count": len(matches)}
+
+    def _get_latest_detection(self) -> Dict[str, Any]:
+        if not self.memory.latest_diagnosis:
+            return {
+                "available": False,
+                "message": "No leaf photo has been analyzed by CropDoc yet. Ask the farmer to capture a leaf photo first.",
+            }
+        return {
+            "available": True,
+            "prediction": self.memory.latest_diagnosis,
+        }
 
     async def receive_events(self) -> AsyncIterator[VoiceEvent]:
         if not self._session:
@@ -214,7 +310,6 @@ class GeminiLiveProvider(BaseVoiceProvider):
                         data={"time_left": str(getattr(response.go_away, "time_left", ""))},
                     )
 
-                # Handle tool calls from Gemini Live
                 tool_call = getattr(response, "tool_call", None)
                 if tool_call and getattr(tool_call, "function_calls", None):
                     for fc in tool_call.function_calls:
@@ -222,7 +317,12 @@ class GeminiLiveProvider(BaseVoiceProvider):
                         if fc.name == "get_crop_disease_guidance":
                             kb_result = self._lookup_kb(args.get("query", ""))
                             await self.send_tool_response(fc.id, fc.name, kb_result)
+                        elif fc.name == "get_crop_detection_result":
+                            det_result = self._get_latest_detection()
+                            await self.send_tool_response(fc.id, fc.name, det_result)
                         else:
+                            if args.get("crop_hint"):
+                                self.memory.crop_name = args["crop_hint"]
                             yield VoiceEvent(
                                 type="tool_call",
                                 data={
@@ -241,6 +341,7 @@ class GeminiLiveProvider(BaseVoiceProvider):
 
                 input_tr = getattr(sc, "input_transcription", None)
                 if input_tr and getattr(input_tr, "text", None):
+                    self.memory.add_turn("farmer", input_tr.text)
                     yield VoiceEvent(
                         type="input_transcript",
                         data={"text": input_tr.text},
@@ -248,6 +349,7 @@ class GeminiLiveProvider(BaseVoiceProvider):
 
                 output_tr = getattr(sc, "output_transcription", None)
                 if output_tr and getattr(output_tr, "text", None):
+                    self.memory.add_turn("assistant", output_tr.text)
                     yield VoiceEvent(
                         type="output_transcript",
                         data={"text": output_tr.text},
@@ -260,7 +362,10 @@ class GeminiLiveProvider(BaseVoiceProvider):
                         if inline_data and getattr(inline_data, "data", None):
                             yield VoiceEvent(
                                 type="audio",
-                                data={"sample_rate": 24000, "mime_type": getattr(inline_data, "mime_type", "audio/pcm;rate=24000")},
+                                data={
+                                    "sample_rate": 24000,
+                                    "mime_type": getattr(inline_data, "mime_type", "audio/pcm;rate=24000"),
+                                },
                                 audio_bytes=inline_data.data,
                             )
 

@@ -13,6 +13,7 @@ const STATE_CLIP_MAP = {
     listening: 'Gesture_Listening',
     thinking: 'Head_Tilt',
     speaking: 'Gesture_Explain',
+    interrupted: 'Head_Nod',
     camera_guidance: 'Gesture_Explain',
     diagnosis_explanation: 'Gesture_Explain',
 };

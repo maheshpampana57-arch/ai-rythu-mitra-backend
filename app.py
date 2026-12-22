@@ -17,7 +17,7 @@ from PIL import Image
 
 from voice_ws import init_voice_router, router as voice_router
 
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 # ──────────────────────────────────────────
 # Configuration

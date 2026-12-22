@@ -26,6 +26,7 @@ export class VoiceAudioEngine {
         this.onMicLevel = options.onMicLevel || (() => {});
         this.onAssistantLevel = options.onAssistantLevel || (() => {});
         this.onBargeIn = options.onBargeIn || (() => {});
+        this.onPlaybackEnded = options.onPlaybackEnded || (() => {});
 
         this.micStream = null;
         this.captureCtx = null;
@@ -230,6 +231,7 @@ export class VoiceAudioEngine {
             this.activeSources.delete(source);
             if (this.activeSources.size === 0) {
                 this.isAssistantPlaying = false;
+                this.onPlaybackEnded();
             }
         };
     }

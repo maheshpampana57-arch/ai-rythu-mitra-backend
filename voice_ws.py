@@ -13,6 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from voice_providers import GeminiLiveProvider, OfflineTeluguAssistant
+from voice_providers.gemini_live import SessionMemory
 
 router = APIRouter()
 
@@ -95,7 +96,8 @@ async def voice_websocket(websocket: WebSocket):
     """
     await websocket.accept()
 
-    provider = GeminiLiveProvider(_knowledge_base)
+    session_memory = SessionMemory()
+    provider = GeminiLiveProvider(_knowledge_base, session_memory=session_memory)
     if not provider.is_configured():
         await websocket.send_json({
             "type": "provider_unavailable",
@@ -197,12 +199,21 @@ async def voice_websocket(websocket: WebSocket):
                 await provider.send_image(jpeg_bytes, prompt=data.get("prompt"))
             elif msg_type == "diagnosis_result" and data.get("prediction"):
                 pred = data["prediction"]
+                session_memory.record_diagnosis(pred)
                 prompt = (
                     "CropDoc ఫోటో పరీక్ష ఫలితం వచ్చింది. ఈ వివరాలను రైతుకు తెలుగులో ఆత్మీయంగా, "
                     "స్పష్టంగా 3-4 వాక్యాలలో వివరించండి:\n"
                     f"{json.dumps(pred, ensure_ascii=False)}"
                 )
                 await provider.send_text(prompt)
+            elif msg_type == "restore_context" and isinstance(data.get("memory"), dict):
+                mem = data["memory"]
+                if mem.get("crop_name"):
+                    session_memory.crop_name = mem["crop_name"]
+                if mem.get("current_problem"):
+                    session_memory.current_problem = mem["current_problem"]
+                if mem.get("latest_diagnosis"):
+                    session_memory.latest_diagnosis = mem["latest_diagnosis"]
             elif msg_type == "ping":
                 await websocket.send_json({"type": "pong"})
             elif msg_type == "stop":
@@ -212,4 +223,5 @@ async def voice_websocket(websocket: WebSocket):
     finally:
         stop_event.set()
         recv_task.cancel()
+        session_memory.clear()
         await provider.close()

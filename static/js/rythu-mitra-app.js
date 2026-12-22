@@ -14,6 +14,7 @@ const STATE_LABELS_TE = {
     listening: 'మీ మాట వింటున్నాను...',
     thinking: 'ఆలోచిస్తున్నాను...',
     speaking: 'సమాధానం చెబుతున్నాను...',
+    interrupted: 'మీ మాట వింటున్నాను...',
     camera_guidance: 'ఆకు ఫోటో తీయడానికి సహాయం...',
     diagnosis_explanation: 'పంట పరీక్ష ఫలితం వివరిస్తున్నాను...',
 };
@@ -37,6 +38,8 @@ class RythuMitraApp {
         this.micLevel = 0;
         this.assistantLevel = 0;
         this.transcript = [];
+        this.pendingTurnComplete = false;
+        this.sessionMemory = { crop_name: null, current_problem: null, latest_diagnosis: null };
 
         // Camera state
         this.cameraStream = null;
@@ -100,7 +103,19 @@ class RythuMitraApp {
                 this.avatar?.setSpeechAmplitude(lvl, high);
             },
             onBargeIn: () => {
-                this.setAssistantState('listening');
+                this.pendingTurnComplete = false;
+                this.setAssistantState('interrupted');
+                setTimeout(() => {
+                    if (this.isCallActive && this.currentState === 'interrupted') {
+                        this.setAssistantState('listening');
+                    }
+                }, 450);
+            },
+            onPlaybackEnded: () => {
+                if (this.pendingTurnComplete) {
+                    this.pendingTurnComplete = false;
+                    this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
+                }
             },
         });
 
@@ -347,6 +362,9 @@ class RythuMitraApp {
 
             if (data.type === 'ready') {
                 this._updateNetworkBadge();
+                if (this.sessionMemory.crop_name || this.sessionMemory.latest_diagnosis) {
+                    this.ws.send(JSON.stringify({ type: 'restore_context', memory: this.sessionMemory }));
+                }
                 this.setAssistantState('listening');
                 this.showNotice('రైతు మిత్ర లైవ్ సంభాషణ ప్రారంభమైంది. తెలుగులో మాట్లాడండి!', 'success');
             } else if (data.type === 'provider_unavailable') {
@@ -359,14 +377,20 @@ class RythuMitraApp {
             } else if (data.type === 'output_transcript' && data.text) {
                 this.appendTranscript('assistant', data.text, true);
             } else if (data.type === 'turn_complete') {
-                if (this.isCallActive) {
-                    this.setAssistantState('listening');
+                if (this.audio?.isAssistantPlaying) {
+                    this.pendingTurnComplete = true;
                 } else {
-                    this.setAssistantState('idle');
+                    this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
                 }
             } else if (data.type === 'interrupted') {
+                this.pendingTurnComplete = false;
                 this.audio.clearPlaybackQueue();
-                this.setAssistantState('listening');
+                this.setAssistantState('interrupted');
+                setTimeout(() => {
+                    if (this.isCallActive && this.currentState === 'interrupted') {
+                        this.setAssistantState('listening');
+                    }
+                }, 450);
             } else if (data.type === 'camera_request') {
                 this.setAssistantState('camera_guidance');
                 this.openCameraModal(
@@ -646,6 +670,9 @@ class RythuMitraApp {
         }
 
         const pred = result.prediction;
+        this.sessionMemory.latest_diagnosis = pred;
+        if (pred.crop && pred.crop !== 'Unknown') this.sessionMemory.crop_name = pred.crop;
+        if (pred.disease) this.sessionMemory.current_problem = pred.disease;
         this._stopCameraStream();
         this.els.cameraPreviewView.classList.add('hidden');
         this.els.cameraResultView.classList.remove('hidden');
