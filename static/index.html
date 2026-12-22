@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=7">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=8">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -61,15 +61,20 @@
                     <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
                 </div>
                 <div class="ctx-meta-row">
+                    <span id="ctxHealthBadge" class="ctx-badge">-</span>
                     <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
                     <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
                     <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
                 </div>
+                <div id="ctxCropCandidates" class="ctx-candidates hidden"></div>
                 <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
                 <p id="ctxUncertaintyNote" class="ctx-warning hidden">
-                    ⚠️ ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి.
+                    ⚠️ ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి స్పష్టమైన సమాచారం ఇవ్వండి లేదా మరో ఫోటో పంపండి.
                 </p>
                 <p id="ctxSymptoms" class="ctx-symptoms"></p>
+                <p id="ctxCause" class="ctx-cause hidden"></p>
+                <div id="ctxOtherDiagnoses" class="ctx-other hidden"></div>
+                <div id="ctxSmartQuestions" class="ctx-questions hidden"></div>
                 <div class="ctx-tabs">
                     <button class="ctx-tab active" data-tab="organic" type="button">🌱 సేంద్రియ</button>
                     <button class="ctx-tab" data-tab="chemical" type="button">🧪 రసాయన</button>
@@ -192,7 +197,7 @@
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=7"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=8"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

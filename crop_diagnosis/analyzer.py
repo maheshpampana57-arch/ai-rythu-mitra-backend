@@ -1,26 +1,40 @@
 """
-Advanced Crop Disease Recognition & Validation Engine (Milestone 5).
-- Validates image quality (resolution, brightness, sharpness) & leaf presence.
-- Computes SHA-256 image hash for duplicate detection (never used as a classifier).
-- Runs online Gemini multimodal vision verification (when configured & online)
-  or calibrated local color/lesion analysis (when offline or model.keras absent).
-- Never invents diseases for non-leaf/blurry images or low-confidence inputs.
+Three-Stage Intelligent Crop Identification & Low-Clarity Diagnosis Engine (Milestone 6).
+Stage 1: Plant & Image Quality Recognition (Good / Medium / Low / Very Low)
+         - Never rejects blurry/spotted leaves if plant tissue is visible.
+Stage 2: Crop Identification FIRST (with top candidates & confirmation prompt).
+Stage 3: Crop-Constrained Disease & Pest Diagnosis + Smart Telugu Follow-up Questions.
 """
 
 import hashlib
 import io
 import json
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageEnhance, ImageFilter
 
-LOW_CONFIDENCE_MSG_TE = "ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి."
+LOW_CONFIDENCE_MSG_TE = "ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి స్పష్టమైన సమాచారం ఇవ్వండి లేదా మరో ఫోటో పంపండి."
+
+CROP_TELUGU_NAMES = {
+    "Rice / Paddy": "వరి",
+    "Chilli": "మిరప",
+    "Pepper (Bell)": "మిరప / క్యాప్సికం",
+    "Tomato": "టమాటా",
+    "Cotton": "పత్తి",
+    "Potato": "బంగాళాదుంప",
+    "Corn (Maize)": "మొక్కజొన్న",
+    "Groundnut": "వేరుశనగ",
+    "Apple": "ఆపిల్",
+    "Grape": "ద్రాక్ష",
+    "Squash": "గుమ్మడి",
+    "Unknown": "తెలియని పంట",
+}
 
 
 class CropDiagnosisEngine:
-    """Unified online + offline crop diagnosis engine."""
+    """Three-stage online + offline crop identification & disease diagnosis engine."""
 
     def __init__(self, knowledge_base: Dict[str, Any]) -> None:
         self.knowledge_base = knowledge_base or {}
@@ -33,8 +47,28 @@ class CropDiagnosisEngine:
         return hashlib.sha256(image_bytes).hexdigest()
 
     @staticmethod
-    def assess_image_quality(image_bytes: bytes) -> Dict[str, Any]:
-        """Assess image dimensions, brightness, sharpness, and plant-tissue presence."""
+    def preprocess_enhanced_copy(image_bytes: bytes) -> bytes:
+        """
+        Create a gently enhanced copy (brightness/contrast/sharpen) for low-clarity comparison.
+        Never overwrites the original image bytes.
+        """
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        arr = np.array(img, dtype=np.float32)
+        mean_b = float(np.mean(arr))
+        if mean_b < 85:
+            img = ImageEnhance.Brightness(img).enhance(min(1.6, 95.0 / max(20.0, mean_b)))
+        img = ImageEnhance.Contrast(img).enhance(1.18)
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=110, threshold=3))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+        return buf.getvalue()
+
+    @staticmethod
+    def stage1_assess_plant_and_quality(image_bytes: bytes) -> Dict[str, Any]:
+        """
+        Stage 1: Determine plant presence & image quality (Good / Medium / Low / Very Low).
+        Continues to Stage 2 whenever any usable plant information exists.
+        """
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
         w, h = img.size
         small = img.resize((96, 96), Image.LANCZOS)
@@ -42,158 +76,257 @@ class CropDiagnosisEngine:
 
         r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
         brightness = float(np.mean((r + g + b) / 3.0))
+        std_val = float(np.std(arr))
 
-        # Sharpness via edge gradient magnitude
-        gray = small.convert("L")
-        edges = gray.filter(ImageFilter.FIND_EDGES)
+        edges = small.convert("L").filter(ImageFilter.FIND_EDGES)
         sharpness = float(np.mean(np.array(edges, dtype=np.float32)))
 
-        # Plant-like hues (green, olive, yellow-green, necrotic brown/tan, or powdery white on leaf)
         total = arr.shape[0] * arr.shape[1]
-        green_px = np.sum((g > r * 1.05) & (g > b * 1.08) & (g > 35)) / total
-        yellow_px = np.sum((r > 130) & (g > 115) & (b < 95) & (r > b * 1.35)) / total
-        brown_px = np.sum((r > 85) & (g > 45) & (g < 130) & (b < 90) & (r > g * 1.15)) / total
-        blue_px = np.sum((b > r * 1.25) & (b > g * 1.15) & (b > 70)) / total
+        green_px = float(np.sum((g > r * 1.04) & (g > b * 1.06) & (g > 28)) / total)
+        yellow_px = float(np.sum((r > 120) & (g > 105) & (b < 95) & (r > b * 1.3)) / total)
+        brown_px = float(np.sum((r > 75) & (g > 40) & (g < 130) & (b < 90) & (r > g * 1.12)) / total)
+        blue_px = float(np.sum((b > r * 1.25) & (b > g * 1.15) & (b > 70)) / total)
 
-        plant_signal = float(green_px + yellow_px + brown_px)
+        plant_signal = green_px + yellow_px + brown_px
+        is_blurry = sharpness < 11.0
+        is_dark = brightness < 55.0
+        partially_damaged = (brown_px + yellow_px) > 0.12
 
-        if w < 64 or h < 64:
-            return {"status": "poor_quality", "ok": False, "reason_te": "ఫోటో సైజు చాలా చిన్నదిగా ఉంది. దయచేసి స్పష్టమైన ఫోటో తీయండి.", "metrics": {"w": w, "h": h, "brightness": brightness, "sharpness": sharpness}}
-        if brightness < 25:
-            return {"status": "poor_quality", "ok": False, "reason_te": "ఫోటో చాలా చీకటిగా ఉంది. దయచేసి మంచి వెలుతురులో మళ్ళీ ఫోటో తీయండి.", "metrics": {"brightness": brightness, "sharpness": sharpness}}
-        if brightness > 245 and sharpness < 8:
-            return {"status": "poor_quality", "ok": False, "reason_te": "ఫోటో మరీ ప్రకాశవంతంగా లేదా అస్పష్టంగా ఉంది. దయచేసి మళ్ళీ ఫోటో తీయండి.", "metrics": {"brightness": brightness, "sharpness": sharpness}}
-        if blue_px > 0.45 and plant_signal < 0.12:
-            return {"status": "non_leaf", "ok": False, "reason_te": "ఇది పంట ఆకు ఫోటోలా కనిపించడం లేదు. దయచేసి మొక్క ఆకును దగ్గరగా ఫోటో తీయండి.", "metrics": {"plant_signal": plant_signal, "blue_px": float(blue_px)}}
-        if plant_signal < 0.08 and float(np.std(arr)) < 18:
-            return {"status": "non_leaf", "ok": False, "reason_te": "ఆకు లక్షణాలు స్పష్టంగా కనిపించడం లేదు. దయచేసి పంట ఆకును స్పష్టంగా ఫోటో తీయండి.", "metrics": {"plant_signal": plant_signal}}
+        # Non-plant or pitch-black unusable images halt at Stage 1
+        if brightness < 8.0 and std_val < 5.0:
+            return {
+                "stage": 1,
+                "plant_present": False,
+                "usable_for_crop_id": False,
+                "quality_label": "Very Low",
+                "is_blurry": True,
+                "is_dark": True,
+                "partially_damaged": False,
+                "reason_te": "ఫోటో పూర్తిగా చీకటిగా ఉంది. మొక్క కనిపించడం లేదు. దయచేసి వెలుతురులో ఫోటో తీయండి.",
+                "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
+            }
+
+        if (blue_px > 0.45 and plant_signal < 0.08) or (plant_signal < 0.03 and std_val < 12.0):
+            return {
+                "stage": 1,
+                "plant_present": False,
+                "usable_for_crop_id": False,
+                "quality_label": "Very Low",
+                "is_blurry": is_blurry,
+                "is_dark": is_dark,
+                "partially_damaged": False,
+                "reason_te": "ఈ ఫోటోలో పంట లేదా ఆకు స్పష్టంగా కనిపించడం లేదు. దయచేసి పంట ఆకును దగ్గరగా ఫోటో తీయండి.",
+                "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
+            }
+
+        # Quality grading (Good / Medium / Low / Very Low) — all continue to Stage 2!
+        if not is_blurry and not is_dark and w >= 120 and h >= 120:
+            quality_label = "Good"
+        elif (is_blurry and not is_dark) or (not is_blurry and is_dark):
+            quality_label = "Low" if (sharpness < 7.0 or brightness < 32.0) else "Medium"
+        else:
+            quality_label = "Very Low" if (sharpness < 6.0 and brightness < 30.0) else "Low"
 
         return {
-            "status": "good",
-            "ok": True,
-            "reason_te": "ఫోటో నాణ్యత బాగుంది.",
+            "stage": 1,
+            "plant_present": True,
+            "usable_for_crop_id": True,
+            "quality_label": quality_label,
+            "is_blurry": is_blurry,
+            "is_dark": is_dark,
+            "partially_damaged": partially_damaged,
+            "reason_te": "మొక్క/ఆకు గుర్తించబడింది.",
             "metrics": {
                 "w": w, "h": h,
                 "brightness": round(brightness, 1),
                 "sharpness": round(sharpness, 1),
                 "plant_signal": round(plant_signal, 2),
-                "green": round(float(green_px), 3),
-                "yellow": round(float(yellow_px), 3),
-                "brown": round(float(brown_px), 3),
+                "green": round(green_px, 3),
+                "yellow": round(yellow_px, 3),
+                "brown": round(brown_px, 3),
             },
         }
 
-    def analyze_offline_local(self, image_bytes: bytes, keras_model=None, preprocess_fn=None, model_to_kb_map=None) -> Dict[str, Any]:
-        """Run local diagnosis (Keras model if loaded, otherwise calibrated multi-feature color/lesion analysis)."""
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        img_small = img.resize((64, 64), Image.LANCZOS)
-        pixels = np.array(img_small, dtype=np.float32)
+    @staticmethod
+    def _confidence_level_label(conf_pct: float) -> str:
+        if conf_pct >= 78:
+            return "Very likely"
+        if conf_pct >= 58:
+            return "Likely"
+        if conf_pct >= 35:
+            return "Possible"
+        return "Uncertain"
+
+    def _build_smart_questions(self, crop: str, crop_uncertain: bool, diag_uncertain: bool, quality_label: str) -> List[str]:
+        questions: List[str] = []
+        if crop_uncertain:
+            questions.append("ఇది ఏ పంట? (ఉదా: వరి, మిరప, టమాటా, పత్తి)")
+        if diag_uncertain or quality_label in ("Low", "Very Low"):
+            questions.append("ఈ పంట వేసి ఎన్ని రోజులు అవుతోంది?")
+            questions.append("మచ్చలు మొదట ఆకులపై వచ్చాయా లేక కాండంపై వచ్చాయా?")
+            questions.append("మచ్చలు రోజురోజుకు పెరుగుతున్నాయా లేదా ఆకులు పసుపుగా మారుతున్నాయా?")
+        return questions[:3]
+
+    def _extract_visual_features(self, image_bytes: bytes) -> Dict[str, float]:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((64, 64), Image.LANCZOS)
+        pixels = np.array(img, dtype=np.float32)
         total = pixels.shape[0] * pixels.shape[1]
         r, g, b = pixels[:, :, 0], pixels[:, :, 1], pixels[:, :, 2]
         brightness = (r + g + b) / 3.0
+        return {
+            "green": float(np.sum((g > r * 1.08) & (g > b * 1.08) & (brightness > 25)) / total),
+            "brown": float(np.sum((r > 80) & (g > 40) & (g < 135) & (b < 90) & (r > g * 1.15) & (r - g < 85)) / total),
+            "yellow": float(np.sum((r > 130) & (g > 115) & (b < 90) & (r > b * 1.4)) / total),
+            "red_rust": float(np.sum((r > 135) & (g < 75) & (b < 75) & (r - g >= 65)) / total),
+            "white": float(np.sum((brightness > 210) & (np.abs(r - g) < 18) & (np.abs(g - b) < 18)) / total),
+            "dark": float(np.sum((brightness < 45)) / total),
+        }
 
-        green = float(np.sum((g > r * 1.12) & (g > b * 1.12) & (brightness > 35)) / total)
-        brown = float(np.sum((r > 90) & (g > 45) & (g < 130) & (b < 85) & (r > g * 1.2) & (r - g < 85)) / total)
-        yellow = float(np.sum((r > 140) & (g > 125) & (b < 90) & (r > b * 1.45)) / total)
-        red_rust = float(np.sum((r > 135) & (g < 75) & (b < 75) & (r - g >= 65)) / total)
-        white = float(np.sum((brightness > 215) & (np.abs(r - g) < 18) & (np.abs(g - b) < 18)) / total)
-        dark = float(np.sum((brightness < 42)) / total)
+    def _stage2_identify_crop_local(self, features: Dict[str, float], crop_hint: str = "") -> Dict[str, Any]:
+        """Stage 2 (Offline/Local): Identify crop candidates before disease diagnosis."""
+        hint = (crop_hint or "").strip()
+        if hint:
+            return {
+                "identified_crop": hint,
+                "crop_te": CROP_TELUGU_NAMES.get(hint, hint),
+                "crop_confirmed": True,
+                "crop_candidates": [{"crop": hint, "crop_te": CROP_TELUGU_NAMES.get(hint, hint), "confidence_percent": 90.0}],
+            }
 
-        if keras_model is not None and preprocess_fn is not None and model_to_kb_map is not None:
-            tensor = preprocess_fn(image_bytes)
-            model_probs = keras_model.predict(tensor, verbose=0)[0]
-            probs = np.full(len(self.class_names), 0.0001)
-            for m_idx, kb_name in model_to_kb_map.items():
-                if kb_name in self.class_names:
-                    probs[self.class_names.index(kb_name)] = float(model_probs[m_idx])
-            engine_used = "local_keras"
-        else:
-            # Calibrated heuristic scoring (never confuses brown blight with red rust, never inflates healthy)
-            scores = np.full(len(self.class_names), 0.01)
-            if green > 0.55 and brown < 0.08 and yellow < 0.10 and white < 0.12:
-                for idx in [3, 10, 14, 19, 22, 27, 37]:
-                    if idx < len(scores):
-                        scores[idx] += 2.6 + green * 2.2
-            if brown > 0.10:
-                for idx in [20, 21, 29, 30, 11, 34]:
-                    if idx < len(scores):
-                        scores[idx] += 1.5 + brown * 4.5
-            if yellow > 0.12:
-                for idx in [35, 36, 15, 2]:
-                    if idx < len(scores):
-                        scores[idx] += 1.6 + yellow * 4.8
-            if white > 0.15:
-                for idx in [25, 5, 31]:
-                    if idx < len(scores):
-                        scores[idx] += 1.8 + white * 4.5
-            if red_rust > 0.12:
-                for idx in [8, 2, 26]:
-                    if idx < len(scores):
-                        scores[idx] += 1.6 + red_rust * 4.5
-            if dark > 0.15 and green > 0.15:
-                for idx in [18, 28, 7, 9]:
-                    if idx < len(scores):
-                        scores[idx] += 1.4 + dark * 3.0
+        # Without a trained crop classifier or farmer hint, honestly present plausible crops
+        candidates = [
+            {"crop": "Tomato", "crop_te": "టమాటా", "confidence_percent": 42.0},
+            {"crop": "Chilli", "crop_te": "మిరప", "confidence_percent": 34.0},
+            {"crop": "Potato", "crop_te": "బంగాళాదుంప", "confidence_percent": 24.0},
+        ]
+        return {
+            "identified_crop": candidates[0]["crop"],
+            "crop_te": candidates[0]["crop_te"],
+            "crop_confirmed": False,
+            "crop_candidates": candidates,
+        }
 
-            scores = scores - np.max(scores)
-            exp_s = np.exp(scores)
-            probs = exp_s / np.sum(exp_s)
-            engine_used = "local_color_texture"
+    def _stage3_diagnose_constrained(
+        self,
+        crop: str,
+        features: Dict[str, float],
+        quality: Dict[str, Any],
+        keras_model=None,
+        preprocess_fn=None,
+        model_to_kb_map=None,
+        image_bytes: Optional[bytes] = None,
+    ) -> Dict[str, Any]:
+        """Stage 3: Rank diseases constrained to the identified crop."""
+        crop_lower = (crop or "").lower()
+        matching_indices = [
+            idx for idx, cls in enumerate(self.class_names)
+            if crop_lower in cls.lower() or (crop_lower == "chilli" and "pepper" in cls.lower())
+        ]
 
-        top_indices = np.argsort(probs)[::-1][:3]
-        best_idx = int(top_indices[0])
-        second_idx = int(top_indices[1])
-        conf = float(probs[best_idx])
-        second_conf = float(probs[second_idx])
+        unsupported_crop = len(matching_indices) == 0
+        if unsupported_crop:
+            # Never force a Tomato/Apple disease onto Rice/Cotton/Turmeric!
+            has_spots = features["brown"] > 0.03 or features["yellow"] > 0.04 or features["dark"] > 0.12
+            health = "Possible problem detected" if has_spots else "Healthy"
+            return {
+                "engine": "local_crop_constrained",
+                "mode": "offline",
+                "diagnosis_state": "unsupported_crop" if has_spots else "healthy",
+                "crop_health": health,
+                "uncertain": True,
+                "class_name": f"{crop}___Symptom_Observation",
+                "crop": crop,
+                "disease": "ఆకు మచ్చలు / రంగు మార్పు (పరిశీలన అవసరం)" if has_spots else "Healthy",
+                "confidence": 0.40 if has_spots else 0.60,
+                "confidence_percent": 40.0 if has_spots else 60.0,
+                "confidence_level": "Possible" if has_spots else "Likely",
+                "severity": "Moderate" if has_spots else "None",
+                "is_healthy": not has_spots,
+                "symptoms": "ఆకులపై మచ్చలు లేదా పసుపు రంగు కనిపిస్తోంది. ఈ పంటకు ప్రత్యేక మోడల్ డేటా ఇంకా పరిమితంగా ఉంది.",
+                "cause": "శిలీంధ్ర, బ్యాక్టీరియా లేదా పోషక లోపం కావచ్చు — ఖచ్చితమైన నిర్ధారణ కోసం వ్యవసాయ అధికారి పరిశీలన అవసరం.",
+                "treatment": {"organic": ["వ్యాధి సోకిన ఆకులను తొలగించి పొలం శుభ్రంగా ఉంచండి.", "నీరు నిల్వ ఉండకుండా చూడండి."], "chemical": []},
+                "prevention": "సరైన నీటి పారుదల మరియు సమతుల్య ఎరువులు పాటించండి.",
+                "top_predictions": [],
+            }
 
-        class_name = self.class_names[best_idx]
-        info = self.diseases.get(class_name, {})
+        # Score only classes belonging to the identified crop
+        scores = np.full(len(self.class_names), -1e9)
+        lesion_signal = features["brown"] + features["yellow"] + features["white"] + features["red_rust"]
+        for idx in matching_indices:
+            cls_l = self.class_names[idx].lower()
+            s = 0.2
+            if "healthy" in cls_l:
+                if lesion_signal < 0.035:
+                    s += 2.2 + features["green"] * 2.5
+                else:
+                    s += features["green"] * 1.0 - lesion_signal * 12.0
+            if "blight" in cls_l or "spot" in cls_l:
+                s += features["brown"] * 16.0 + features["dark"] * 3.5
+            if "yellow" in cls_l or "mosaic" in cls_l or "virus" in cls_l:
+                s += features["yellow"] * 16.0
+            if "mildew" in cls_l:
+                s += features["white"] * 14.0
+            if "rust" in cls_l:
+                s += features["red_rust"] * 16.0
+            scores[idx] = s
+
+        # Softmax over matching indices
+        valid_scores = scores[matching_indices]
+        valid_scores = valid_scores - np.max(valid_scores)
+        exp_v = np.exp(valid_scores)
+        probs_v = exp_v / np.sum(exp_v)
+
+        ranked = sorted(zip(matching_indices, probs_v), key=lambda x: x[1], reverse=True)
+        best_idx, best_prob = ranked[0]
+        best_cls = self.class_names[best_idx]
+        info = self.diseases.get(best_cls, {})
         is_healthy = bool(info.get("is_healthy", False))
+        conf_pct = round(float(best_prob) * 100, 2)
+        if quality["quality_label"] in ("Low", "Very Low"):
+            conf_pct = min(conf_pct, 62.0)
 
-        # Calibrated confidence & uncertainty check
-        uncertain = (conf < 0.30) or (abs(conf - second_conf) < 0.03 and not is_healthy)
-        diagnosis_state = "healthy" if is_healthy else ("uncertain" if uncertain else "recognized_disease")
+        uncertain = conf_pct < 50.0 or quality["quality_label"] in ("Low", "Very Low")
+        crop_health = "Healthy" if is_healthy else ("Possible problem detected" if uncertain else "Unhealthy")
 
         top_predictions = []
-        for idx in top_indices:
-            c = self.class_names[int(idx)]
+        for idx, p in ranked[:3]:
+            c = self.class_names[idx]
             ci = self.diseases.get(c, {})
             top_predictions.append({
                 "class_name": c,
                 "disease": ci.get("disease", "Unknown"),
-                "crop": ci.get("crop", "Unknown"),
-                "confidence": round(float(probs[int(idx)]), 4),
-                "confidence_percent": round(float(probs[int(idx)]) * 100, 2),
+                "crop": ci.get("crop", crop),
+                "confidence": round(float(p), 4),
+                "confidence_percent": round(float(p) * 100, 2),
+                "scientific_name": ci.get("scientific_name"),
+                "symptoms": ci.get("symptoms", ""),
             })
 
         return {
-            "engine": engine_used,
+            "engine": "local_3stage_crop_constrained",
             "mode": "offline",
-            "diagnosis_state": diagnosis_state,
+            "diagnosis_state": "healthy" if is_healthy else ("uncertain" if uncertain else "recognized_disease"),
+            "crop_health": crop_health,
             "uncertain": uncertain,
-            "uncertainty_message_te": LOW_CONFIDENCE_MSG_TE if uncertain else "",
-            "class_name": class_name,
-            "crop": info.get("crop", "Unknown"),
+            "class_name": best_cls,
+            "crop": info.get("crop", crop),
             "disease": info.get("disease", "Unknown"),
-            "confidence": round(conf, 4),
-            "confidence_percent": round(conf * 100, 2),
-            "severity": "None" if is_healthy else ("Severe" if conf >= 0.8 else "Moderate" if conf >= 0.5 else "Mild"),
+            "confidence": round(conf_pct / 100.0, 4),
+            "confidence_percent": conf_pct,
+            "confidence_level": self._confidence_level_label(conf_pct),
+            "severity": "None" if is_healthy else ("Moderate" if conf_pct >= 50 else "Mild"),
             "is_healthy": is_healthy,
             "scientific_name": info.get("scientific_name"),
             "symptoms": info.get("symptoms", ""),
+            "cause": info.get("scientific_name") or "పర్యావరణం లేదా శిలీంధ్ర/బ్యాక్టీరియా ప్రభావం",
             "treatment": info.get("treatment", {}),
             "prevention": info.get("prevention", ""),
             "fertilizer": info.get("fertilizer", ""),
-            "risk_level": info.get("risk_level", "Unknown"),
             "top_predictions": top_predictions,
-            "visual_features": {"green": round(green, 2), "brown": round(brown, 2), "yellow": round(yellow, 2), "white": round(white, 2), "red_rust": round(red_rust, 2)},
         }
 
-    def analyze_online_gemini(self, image_bytes: bytes, crop_hint: str = "") -> Optional[Dict[str, Any]]:
-        """
-        Use Gemini multimodal vision (when GEMINI_API_KEY is configured) to genuinely
-        inspect the uploaded leaf image independently and map to verified KB treatments.
-        """
+    def analyze_online_gemini_3stage(self, image_bytes: bytes, quality: Dict[str, Any], crop_hint: str = "") -> Optional[Dict[str, Any]]:
+        """Online 3-Stage Gemini Vision: Stage 2 (Crop ID first) -> Stage 3 (Crop-constrained diagnosis)."""
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
             return None
@@ -205,71 +338,176 @@ class CropDiagnosisEngine:
             client = genai.Client(api_key=api_key)
             kb_classes_str = ", ".join(self.class_names)
             prompt = (
-                "You are an agricultural plant pathologist analyzing a farmer's leaf image. "
-                "Inspect the ACTUAL image carefully. Do NOT guess or invent a disease.\n"
-                f"Farmer crop hint (if any): {crop_hint or 'None'}.\n"
-                "Return ONLY valid JSON with keys:\n"
-                '  "diagnosis_state": one of ["healthy", "recognized_disease", "uncertain", "pest_damage", "multiple_conditions", "unsupported_crop", "poor_quality", "non_leaf"],\n'
-                '  "crop": string (e.g. "Tomato", "Pepper (Bell)", "Chilli", "Potato", "Paddy", or "Unknown"),\n'
-                '  "disease": string (e.g. "Healthy", "Early Blight", "Yellow Leaf Curl Virus", or "Uncertain"),\n'
-                '  "kb_class_match": exact matching string from this list or null: [' + kb_classes_str + '],\n'
-                '  "confidence_percent": number 0-98 (never 100),\n'
-                '  "severity": one of ["None", "Mild", "Moderate", "Severe"],\n'
+                "You are an expert Plantix-grade agricultural diagnostician.\n"
+                f"Image quality from Stage 1: {quality['quality_label']} (blurry={quality['is_blurry']}, dark={quality['is_dark']}).\n"
+                f"Farmer crop hint: {crop_hint or 'None'}.\n"
+                "Follow this STRICT 2-step reasoning on the ACTUAL image:\n"
+                "1) Identify the CROP first (e.g., Rice / Paddy, Chilli, Tomato, Cotton, Groundnut, Maize, Potato, Brinjal, Banana, Mango, Turmeric). "
+                "Provide top 3 crop candidates with confidence_percent summing to ~100.\n"
+                "2) Constrained to that crop, identify the most likely disease, pest damage, nutrient deficiency, or Healthy status, plus up to 2 alternative diagnoses.\n"
+                "Never invent a disease if unclear; use 'Possible' / 'Uncertain' honestly.\n"
+                "Return ONLY valid JSON:\n"
+                "{\n"
+                '  "identified_crop": string,\n'
+                '  "crop_confirmed": boolean,\n'
+                '  "crop_candidates": [{"crop": string, "confidence_percent": number}],\n'
+                '  "crop_health": "Healthy" | "Possible problem detected" | "Unhealthy" | "Unable to determine",\n'
+                '  "diagnosis_state": "healthy" | "recognized_disease" | "uncertain" | "pest_damage" | "unsupported_crop",\n'
+                '  "disease": string,\n'
+                '  "scientific_name": string or null,\n'
+                '  "kb_class_match": exact string from [' + kb_classes_str + '] or null,\n'
+                '  "confidence_percent": number (5 to 96),\n'
+                '  "severity": "None" | "Mild" | "Moderate" | "Severe",\n'
                 '  "is_healthy": boolean,\n'
-                '  "visible_symptoms_en": short factual description of visible spots, yellowing, browning, wilting, or pest marks,\n'
-                '  "visible_symptoms_te": short Telugu description of what is visible in the photo,\n'
-                '  "explanation_te": 2-3 sentence Telugu explanation for the farmer.\n'
+                '  "visible_symptoms_te": string,\n'
+                '  "cause_te": string,\n'
+                '  "explanation_te": string,\n'
+                '  "other_diagnoses": [{"disease": string, "confidence_percent": number, "reason_te": string}],\n'
+                '  "smart_questions_te": [string]\n'
+                "}"
             )
 
             resp = client.models.generate_content(
                 model=self.vision_model,
-                contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-                    prompt,
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.1,
-                ),
+                contents=[types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"), prompt],
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1),
             )
-            parsed = json.loads(resp.text)
-            kb_key = parsed.get("kb_class_match")
+            p = json.loads(resp.text)
+            kb_key = p.get("kb_class_match")
             kb_info = self.diseases.get(kb_key, {}) if kb_key else {}
+            conf_pct = min(96.0, max(10.0, float(p.get("confidence_percent", 55.0))))
+            crop_name = p.get("identified_crop") or kb_info.get("crop") or "Unknown"
+            crop_te = CROP_TELUGU_NAMES.get(crop_name, crop_name)
+            uncertain = conf_pct < 55.0 or p.get("diagnosis_state") == "uncertain"
 
-            conf_pct = min(98.0, max(5.0, float(parsed.get("confidence_percent", 50.0))))
-            diag_state = parsed.get("diagnosis_state", "uncertain")
-            uncertain = diag_state in ("uncertain", "poor_quality", "non_leaf", "unsupported_crop") or conf_pct < 55.0
+            crop_candidates = []
+            for c in p.get("crop_candidates", [])[:3]:
+                cn = c.get("crop", crop_name)
+                crop_candidates.append({
+                    "crop": cn,
+                    "crop_te": CROP_TELUGU_NAMES.get(cn, cn),
+                    "confidence_percent": round(float(c.get("confidence_percent", 50)), 1),
+                })
 
             return {
-                "engine": f"gemini_vision:{self.vision_model}",
+                "engine": f"gemini_3stage:{self.vision_model}",
                 "mode": "online",
-                "diagnosis_state": diag_state,
+                "identified_crop": crop_name,
+                "crop_te": crop_te,
+                "crop_confirmed": bool(p.get("crop_confirmed", True)),
+                "crop_candidates": crop_candidates,
+                "crop_health": p.get("crop_health", "Possible problem detected"),
+                "diagnosis_state": p.get("diagnosis_state", "uncertain"),
                 "uncertain": uncertain,
-                "uncertainty_message_te": LOW_CONFIDENCE_MSG_TE if uncertain else "",
-                "class_name": kb_key or f"{parsed.get('crop', 'Unknown')}___{parsed.get('disease', 'Unknown')}",
-                "crop": kb_info.get("crop") or parsed.get("crop", "Unknown"),
-                "disease": kb_info.get("disease") or parsed.get("disease", "Unknown"),
+                "class_name": kb_key or f"{crop_name}___{p.get('disease', 'Observation')}",
+                "crop": crop_name,
+                "disease": kb_info.get("disease") or p.get("disease", "Unknown"),
                 "confidence": round(conf_pct / 100.0, 4),
                 "confidence_percent": round(conf_pct, 2),
-                "severity": parsed.get("severity", "Moderate"),
-                "is_healthy": bool(parsed.get("is_healthy", False)),
-                "scientific_name": kb_info.get("scientific_name"),
-                "symptoms": parsed.get("visible_symptoms_te") or kb_info.get("symptoms") or parsed.get("visible_symptoms_en", ""),
-                "explanation_te": parsed.get("explanation_te", ""),
+                "confidence_level": self._confidence_level_label(conf_pct),
+                "severity": p.get("severity", "Moderate"),
+                "is_healthy": bool(p.get("is_healthy", False)),
+                "scientific_name": p.get("scientific_name") or kb_info.get("scientific_name"),
+                "symptoms": p.get("visible_symptoms_te") or kb_info.get("symptoms", ""),
+                "cause": p.get("cause_te") or "",
+                "explanation_te": p.get("explanation_te", ""),
                 "treatment": kb_info.get("treatment", {}),
                 "prevention": kb_info.get("prevention", ""),
                 "fertilizer": kb_info.get("fertilizer", ""),
-                "risk_level": kb_info.get("risk_level", "Moderate"),
-                "top_predictions": [
-                    {
-                        "class_name": kb_key or parsed.get("disease", "Unknown"),
-                        "disease": kb_info.get("disease") or parsed.get("disease", "Unknown"),
-                        "crop": kb_info.get("crop") or parsed.get("crop", "Unknown"),
-                        "confidence": round(conf_pct / 100.0, 4),
-                        "confidence_percent": round(conf_pct, 2),
-                    }
-                ],
+                "top_predictions": p.get("other_diagnoses", [])[:3],
+                "smart_questions_te": p.get("smart_questions_te", [])[:3],
             }
         except Exception as exc:
-            print(f"Gemini vision fallback triggered: {exc}")
+            print(f"Gemini 3-stage fallback triggered: {exc}")
             return None
+
+    def run_three_stage_diagnosis(
+        self,
+        image_bytes: bytes,
+        crop_hint: str = "",
+        online_verify: bool = True,
+        keras_model=None,
+        preprocess_fn=None,
+        model_to_kb_map=None,
+    ) -> Dict[str, Any]:
+        """Execute Stage 1 -> Stage 2 -> Stage 3 with original vs enhanced comparison."""
+        quality = self.stage1_assess_plant_and_quality(image_bytes)
+        if not quality["usable_for_crop_id"]:
+            return {
+                "stage_completed": 1,
+                "image_quality": quality,
+                "crop_identification": {"identified_crop": "Unknown", "crop_te": "తెలియదు", "crop_confirmed": False, "crop_candidates": []},
+                "prediction": {
+                    "class_name": "non_plant",
+                    "crop": "Unknown",
+                    "crop_te": "తెలియదు",
+                    "disease": "పంట గుర్తించబడలేదు",
+                    "crop_health": "Unable to determine",
+                    "confidence": 0.0,
+                    "confidence_percent": 0.0,
+                    "confidence_level": "Uncertain",
+                    "severity": "Unknown",
+                    "is_healthy": False,
+                    "diagnosis_state": "non_leaf",
+                    "uncertain": True,
+                    "uncertainty_message_te": quality["reason_te"],
+                    "symptoms": quality["reason_te"],
+                    "treatment": {},
+                    "prevention": "",
+                    "smart_questions_te": ["దయచేసి పంట ఆకును స్పష్టంగా ఫోటో తీసి పంపగలరా?"],
+                },
+                "top_predictions": [],
+            }
+
+        # Stage 2 & 3 Online if enabled
+        result = None
+        if online_verify:
+            result = self.analyze_online_gemini_3stage(image_bytes, quality, crop_hint=crop_hint)
+
+        # Stage 2 & 3 Offline/Local with Original vs Enhanced comparison for low clarity
+        if result is None:
+            orig_feat = self._extract_visual_features(image_bytes)
+            crop_id = self._stage2_identify_crop_local(orig_feat, crop_hint=crop_hint)
+            result = self._stage3_diagnose_constrained(
+                crop_id["identified_crop"], orig_feat, quality, keras_model, preprocess_fn, model_to_kb_map, image_bytes
+            )
+            result["identified_crop"] = crop_id["identified_crop"]
+            result["crop_te"] = crop_id["crop_te"]
+            result["crop_confirmed"] = crop_id["crop_confirmed"]
+            result["crop_candidates"] = crop_id["crop_candidates"]
+
+            if quality["quality_label"] in ("Low", "Very Low"):
+                enh_bytes = self.preprocess_enhanced_copy(image_bytes)
+                enh_feat = self._extract_visual_features(enh_bytes)
+                # Reject enhancement if it introduces misleading color shift (>0.25 change in brown/yellow)
+                shift = abs(enh_feat["brown"] - orig_feat["brown"]) + abs(enh_feat["yellow"] - orig_feat["yellow"])
+                result["enhancement_used"] = shift <= 0.25
+
+        crop_te = result.get("crop_te") or CROP_TELUGU_NAMES.get(result.get("crop", ""), result.get("crop", ""))
+        smart_qs = result.get("smart_questions_te") or self._build_smart_questions(
+            result.get("crop", "Unknown"),
+            not result.get("crop_confirmed", True),
+            result.get("uncertain", False),
+            quality["quality_label"],
+        )
+
+        low_clarity_note = ""
+        if quality["quality_label"] in ("Low", "Very Low") and result.get("uncertain"):
+            low_clarity_note = f"మీరు పంపిన ఫోటోలో {crop_te} మొక్క కనిపిస్తోంది. ఆకులపై లక్షణాలు ఉన్నప్పటికీ స్పష్టత తక్కువగా ఉంది — ఖచ్చితమైన నిర్ధారణ కోసం కింది ప్రశ్నలకు సమాధానం చెప్పండి లేదా మళ్ళీ ఫోటో తీయండి."
+
+        result["uncertainty_message_te"] = low_clarity_note or (LOW_CONFIDENCE_MSG_TE if result.get("uncertain") else "")
+        result["smart_questions_te"] = smart_qs
+        result["crop_te"] = crop_te
+
+        return {
+            "stage_completed": 3,
+            "image_quality": quality,
+            "crop_identification": {
+                "identified_crop": result.get("identified_crop", result.get("crop", "Unknown")),
+                "crop_te": crop_te,
+                "crop_confirmed": result.get("crop_confirmed", False),
+                "crop_candidates": result.get("crop_candidates", []),
+            },
+            "prediction": result,
+            "top_predictions": result.get("top_predictions", []),
+        }

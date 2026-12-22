@@ -203,12 +203,17 @@ class RythuMitraApp {
             visualContextPanel: $('visualContextPanel'),
             closeCtxPanelBtn: $('closeCtxPanelBtn'),
             ctxCropDisease: $('ctxCropDisease'),
+            ctxHealthBadge: $('ctxHealthBadge'),
             ctxConfidenceBadge: $('ctxConfidenceBadge'),
             ctxSeverityBadge: $('ctxSeverityBadge'),
             ctxModeBadge: $('ctxModeBadge'),
+            ctxCropCandidates: $('ctxCropCandidates'),
             ctxComparisonNote: $('ctxComparisonNote'),
             ctxUncertaintyNote: $('ctxUncertaintyNote'),
             ctxSymptoms: $('ctxSymptoms'),
+            ctxCause: $('ctxCause'),
+            ctxOtherDiagnoses: $('ctxOtherDiagnoses'),
+            ctxSmartQuestions: $('ctxSmartQuestions'),
             ctxTreatmentList: $('ctxTreatmentList'),
             ctxVideoList: $('ctxVideoList'),
             saveDiagnosisBtn: $('saveDiagnosisBtn'),
@@ -832,7 +837,7 @@ class RythuMitraApp {
             <p class="diag-symptoms">${pred.symptoms || ''}</p>
         `;
 
-        this._showVisualContext(pred, this._latestDiagMode);
+        this._showVisualContext(pred, this._latestDiagMode, result.crop_identification, result.top_predictions);
         this.setAssistantState('diagnosis_explanation');
         this.avatar?.setEmotion(pred.is_healthy ? 'happiness' : 'confidence');
         this.avatar?.setGesture(pred.is_healthy ? 'encouragement' : 'explaining', 0.78);
@@ -864,16 +869,75 @@ class RythuMitraApp {
         this.avatar.applyConversationalTurn(text, this.currentState);
     }
 
-    _showVisualContext(pred, mode = 'online') {
+    _showVisualContext(pred, mode = 'online', cropId = null, topPredictions = []) {
         if (!pred || !this.els.visualContextPanel) return;
         this._activePrediction = pred;
-        this.els.ctxCropDisease.textContent = `${pred.crop || 'పంట'} — ${pred.disease || 'నిర్ధారణ'}`;
-        this.els.ctxConfidenceBadge.textContent = `నిర్ధారణ: ${pred.confidence_percent ?? 0}%`;
+        const cropLabel = pred.crop_te ? `${pred.crop_te} (${pred.crop})` : (pred.crop || 'పంట');
+        this.els.ctxCropDisease.textContent = `${cropLabel} — ${pred.disease || 'నిర్ధారణ'}`;
+
+        if (this.els.ctxHealthBadge) {
+            this.els.ctxHealthBadge.textContent = pred.crop_health || (pred.is_healthy ? 'Healthy' : 'Possible problem');
+        }
+        const levelStr = pred.confidence_level ? `${pred.confidence_level} ` : '';
+        this.els.ctxConfidenceBadge.textContent = `${levelStr}(${pred.confidence_percent ?? 0}%)`;
         this.els.ctxSeverityBadge.textContent = `తీవ్రత: ${pred.severity || '-'}`;
         if (this.els.ctxModeBadge) {
             this.els.ctxModeBadge.textContent = mode === 'offline' ? 'OFFLINE MODE' : 'ONLINE MODE';
         }
         this.els.ctxSymptoms.textContent = pred.symptoms || '';
+
+        if (this.els.ctxCause) {
+            if (pred.cause) {
+                this.els.ctxCause.textContent = `కారణం: ${pred.cause}`;
+                this.els.ctxCause.classList.remove('hidden');
+            } else {
+                this.els.ctxCause.classList.add('hidden');
+            }
+        }
+
+        // Crop candidates confirmation
+        const cands = cropId?.crop_candidates || pred.crop_candidates || [];
+        if (this.els.ctxCropCandidates) {
+            if (cands.length > 0 && !cropId?.crop_confirmed) {
+                this.els.ctxCropCandidates.innerHTML = '<div><strong>పంట నిర్ధారించండి:</strong></div>';
+                for (const c of cands.slice(0, 3)) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'ctx-cand-btn';
+                    btn.textContent = `${c.crop_te || c.crop} (${c.confidence_percent}%)`;
+                    btn.onclick = () => this._confirmCropCandidate(c.crop);
+                    this.els.ctxCropCandidates.appendChild(btn);
+                }
+                this.els.ctxCropCandidates.classList.remove('hidden');
+            } else {
+                this.els.ctxCropCandidates.classList.add('hidden');
+            }
+        }
+
+        // Other possible diagnoses
+        const alts = (topPredictions || []).slice(1, 3);
+        if (this.els.ctxOtherDiagnoses) {
+            if (alts.length > 0) {
+                this.els.ctxOtherDiagnoses.innerHTML =
+                    '<strong>ఇతర అవకాశాలు:</strong> ' +
+                    alts.map((a) => `${a.disease} (${a.confidence_percent}%)`).join(' • ');
+                this.els.ctxOtherDiagnoses.classList.remove('hidden');
+            } else {
+                this.els.ctxOtherDiagnoses.classList.add('hidden');
+            }
+        }
+
+        // Smart Telugu questions
+        const qs = pred.smart_questions_te || [];
+        if (this.els.ctxSmartQuestions) {
+            if (qs.length > 0) {
+                this.els.ctxSmartQuestions.innerHTML =
+                    '<strong>అదనపు ప్రశ్నలు:</strong><br>' + qs.map((q) => `• ${q}`).join('<br>');
+                this.els.ctxSmartQuestions.classList.remove('hidden');
+            } else {
+                this.els.ctxSmartQuestions.classList.add('hidden');
+            }
+        }
 
         const comp = pred.comparison;
         if (this.els.ctxComparisonNote) {
@@ -893,6 +957,25 @@ class RythuMitraApp {
 
         this.els.visualContextPanel.classList.remove('hidden');
         this._switchTreatmentTab('organic');
+    }
+
+    async _confirmCropCandidate(cropName) {
+        if (!navigator.onLine) {
+            this.showNotice(`పంట "${cropName}" గా ఎంచుకోబడింది.`, 'info');
+            return;
+        }
+        try {
+            const res = await fetch('/api/diagnosis/refine', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ confirmed_crop: cropName, spots_spreading: true }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                this._showVisualContext(data.prediction, 'online', { crop_confirmed: true }, data.top_predictions);
+                this.showNotice(`${cropName} ఆధారంగా నిర్ధారణ అప్‌డేట్ చేయబడింది.`, 'success');
+            }
+        } catch { /* ignore */ }
     }
 
     async _switchTreatmentTab(tab) {

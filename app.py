@@ -261,11 +261,10 @@ async def predict(
     compact: bool = Form(False),
 ):
     """
-    Predict crop disease from uploaded leaf image.
-    1. Validates image quality & leaf presence (never invents diseases for non-leaf/blurry images).
-    2. Computes SHA-256 hash for history/duplicate tracking (never used as classifier).
-    3. Runs online Gemini vision verification (if enabled & configured) or local Keras/calibrated color-texture analysis.
-    4. Compares against farmer's previous scan of the same crop.
+    Three-Stage Plantix-Style Crop Diagnosis:
+    Stage 1: Plant & Image Quality Recognition (continues on low clarity if plant visible).
+    Stage 2: Crop Identification FIRST (with top candidates & confirmation prompt).
+    Stage 3: Crop-Constrained Disease & Pest Diagnosis + Smart Telugu Questions.
     """
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image (JPEG, PNG, etc.)")
@@ -275,50 +274,20 @@ async def predict(
         raise HTTPException(status_code=400, detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB")
 
     image_hash = diagnosis_engine.compute_image_hash(image_bytes)
-    quality = diagnosis_engine.assess_image_quality(image_bytes)
-
-    if not quality["ok"]:
-        return JSONResponse(
-            content={
-                "success": True,
-                "image_hash": image_hash,
-                "image_quality": quality,
-                "prediction": {
-                    "class_name": quality["status"],
-                    "disease": "Unclear / Non-Leaf Image",
-                    "crop": "Unknown",
-                    "confidence": 0.0,
-                    "confidence_percent": 0.0,
-                    "severity": "Unknown",
-                    "is_healthy": False,
-                    "diagnosis_state": quality["status"],
-                    "uncertain": True,
-                    "uncertainty_message_te": quality["reason_te"],
-                    "symptoms": quality["reason_te"],
-                    "treatment": {},
-                    "prevention": "",
-                    "fertilizer": "",
-                    "risk_level": "Unknown",
-                },
-                "top_predictions": [],
-                "comparison": {"has_previous": False, "trend": "none", "summary_te": ""},
-            }
-        )
-
     current_model = load_model()
 
     try:
-        result = None
-        if online_verify:
-            result = diagnosis_engine.analyze_online_gemini(image_bytes, crop_hint=crop_hint)
-
-        if result is None:
-            result = diagnosis_engine.analyze_offline_local(
-                image_bytes,
-                keras_model=current_model,
-                preprocess_fn=preprocess_image,
-                model_to_kb_map=MODEL_TO_KB_MAP,
-            )
+        pipeline_out = diagnosis_engine.run_three_stage_diagnosis(
+            image_bytes=image_bytes,
+            crop_hint=crop_hint,
+            online_verify=online_verify,
+            keras_model=current_model,
+            preprocess_fn=preprocess_image,
+            model_to_kb_map=MODEL_TO_KB_MAP,
+        )
+        result = pipeline_out["prediction"]
+        quality = pipeline_out["image_quality"]
+        crop_id = pipeline_out["crop_identification"]
 
         comparison = history_store.compare_with_previous(
             farmer_id=farmer_id,
@@ -335,22 +304,14 @@ async def predict(
                     "mode": result.get("mode", "online"),
                     "compact": True,
                     "image_hash": image_hash,
+                    "image_quality": quality,
+                    "crop_identification": crop_id,
                     "comparison": comparison,
                     "prediction": {
-                        "class_name": result["class_name"],
-                        "disease": result["disease"],
-                        "crop": result["crop"],
-                        "confidence_percent": result["confidence_percent"],
-                        "severity": result["severity"],
-                        "is_healthy": result["is_healthy"],
-                        "diagnosis_state": result["diagnosis_state"],
-                        "uncertain": result["uncertain"],
-                        "uncertainty_message_te": result["uncertainty_message_te"],
-                        "symptoms": result.get("symptoms", ""),
-                        "treatment": result.get("treatment", {}),
-                        "prevention": result.get("prevention", ""),
+                        **result,
                         "comparison": comparison,
                     },
+                    "top_predictions": pipeline_out.get("top_predictions", []),
                 }
             )
 
@@ -358,35 +319,52 @@ async def predict(
             "success": True,
             "mode": result.get("mode", "online"),
             "engine": result.get("engine"),
+            "stage_completed": pipeline_out.get("stage_completed", 3),
             "image_hash": image_hash,
             "image_quality": quality,
+            "crop_identification": crop_id,
             "comparison": comparison,
             "prediction": {
-                "class_name": result["class_name"],
-                "disease": result["disease"],
-                "crop": result["crop"],
-                "confidence": result["confidence"],
-                "confidence_percent": result["confidence_percent"],
-                "severity": result["severity"],
-                "is_healthy": result["is_healthy"],
-                "diagnosis_state": result["diagnosis_state"],
-                "uncertain": result["uncertain"],
-                "uncertainty_message_te": result["uncertainty_message_te"],
-                "scientific_name": result.get("scientific_name"),
-                "symptoms": result.get("symptoms", ""),
-                "explanation_te": result.get("explanation_te", ""),
-                "treatment": result.get("treatment", {}),
-                "prevention": result.get("prevention", ""),
-                "fertilizer": result.get("fertilizer", ""),
-                "risk_level": result.get("risk_level", "Unknown"),
+                **result,
                 "comparison": comparison,
             },
-            "top_predictions": result.get("top_predictions", []),
+            "top_predictions": pipeline_out.get("top_predictions", []),
         }
         return JSONResponse(content=response)
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
+
+
+class RefineDiagnosisRequest(BaseModel):
+    confirmed_crop: str
+    symptoms_notes: str = ""
+    yellowing: bool = False
+    spots_spreading: bool = False
+
+
+@app.post("/api/diagnosis/refine")
+async def refine_diagnosis(payload: RefineDiagnosisRequest):
+    """Refine crop-constrained diagnosis when the farmer confirms the crop or answers smart questions."""
+    features = {
+        "green": 0.25 if not payload.yellowing else 0.15,
+        "brown": 0.28 if payload.spots_spreading else 0.14,
+        "yellow": 0.30 if payload.yellowing else 0.06,
+        "red_rust": 0.05,
+        "white": 0.04,
+        "dark": 0.18 if payload.spots_spreading else 0.08,
+    }
+    quality = {"quality_label": "Medium", "is_blurry": False, "is_dark": False}
+    refined = diagnosis_engine._stage3_diagnose_constrained(
+        crop=payload.confirmed_crop,
+        features=features,
+        quality=quality,
+    )
+    refined["identified_crop"] = payload.confirmed_crop
+    refined["crop_confirmed"] = True
+    refined["crop_candidates"] = [{"crop": payload.confirmed_crop, "confidence_percent": 100.0}]
+    refined["smart_questions_te"] = []
+    return {"success": True, "prediction": refined, "top_predictions": refined.get("top_predictions", [])}
 
 
 class SaveDiagnosisRequest(BaseModel):

@@ -657,6 +657,31 @@ html, body {
     transition: width 0.15s ease;
 }
 
+.ctx-candidates, .ctx-other, .ctx-questions {
+    font-size: 0.75rem;
+    line-height: 1.4;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(129, 199, 132, 0.22);
+}
+
+.ctx-cand-btn {
+    margin: 3px 4px 0 0;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-glow);
+    background: rgba(76, 175, 80, 0.18);
+    color: var(--text-main);
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+
+.ctx-cause {
+    font-size: 0.75rem;
+    color: #c8e6c9;
+}
+
 @media (max-width: 640px) {
     .top-bar {
         padding: 10px 12px;
