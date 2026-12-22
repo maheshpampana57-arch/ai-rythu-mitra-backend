@@ -140,6 +140,11 @@ def get_severity(confidence: float) -> str:
 # ──────────────────────────────────────────
 # API Routes
 # ──────────────────────────────────────────
+@app.get("/api/ping")
+async def ping():
+    """Ultra-lightweight connectivity and latency probe for rural/low-bandwidth clients."""
+    return {"ok": True}
+
 @app.get("/api/health")
 async def health_check():
     """Health check endpoint."""
@@ -253,6 +258,7 @@ async def predict(
     farmer_id: str = Form("default_farmer"),
     crop_hint: str = Form(""),
     online_verify: bool = Form(True),
+    compact: bool = Form(False),
 ):
     """
     Predict crop disease from uploaded leaf image.
@@ -321,6 +327,32 @@ async def predict(
             new_severity=result.get("severity", "Moderate"),
             is_healthy=result.get("is_healthy", False),
         )
+
+        if compact:
+            return JSONResponse(
+                content={
+                    "success": True,
+                    "mode": result.get("mode", "online"),
+                    "compact": True,
+                    "image_hash": image_hash,
+                    "comparison": comparison,
+                    "prediction": {
+                        "class_name": result["class_name"],
+                        "disease": result["disease"],
+                        "crop": result["crop"],
+                        "confidence_percent": result["confidence_percent"],
+                        "severity": result["severity"],
+                        "is_healthy": result["is_healthy"],
+                        "diagnosis_state": result["diagnosis_state"],
+                        "uncertain": result["uncertain"],
+                        "uncertainty_message_te": result["uncertainty_message_te"],
+                        "symptoms": result.get("symptoms", ""),
+                        "treatment": result.get("treatment", {}),
+                        "prevention": result.get("prevention", ""),
+                        "comparison": comparison,
+                    },
+                }
+            )
 
         response = {
             "success": True,
@@ -409,6 +441,7 @@ async def sync_offline_history(payload: SyncHistoryRequest):
             prediction=pred,
             image_ref=rec.get("image_ref", "offline_sync"),
             mode="offline_synced",
+            created_at=rec.get("saved_at"),
         )
         saved_ids.append(rec_id)
     return {"success": True, "synced_count": len(saved_ids), "ids": saved_ids}

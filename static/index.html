@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=6">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=7">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -38,6 +38,8 @@
             </div>
             <div class="status-group">
                 <span id="networkBadge" class="status-badge">● తనిఖీ చేస్తోంది...</span>
+                <span id="syncPendingBadge" class="status-badge warning hidden">● Sync Pending (0)</span>
+                <button id="lowDataToggleBtn" class="btn-chip" type="button" title="లో-డేటా మోడ్">📶 లో-డేటా: ఆఫ్</button>
                 <span id="micPermBadge" class="perm-badge">🎤 మైక్: సిద్ధం</span>
                 <span id="camPermBadge" class="perm-badge">📷 కెమెరా: సిద్ధం</span>
                 <a href="/cropdoc" class="legacy-link" title="CropDoc Classic">🌿 CropDoc</a>
@@ -151,10 +153,15 @@
                     <div class="leaf-guide-box"></div>
                     <canvas id="cameraCanvas" class="hidden"></canvas>
                 </div>
+                <div id="uploadSizeInfo" class="upload-meta hidden"></div>
+                <div id="uploadProgressWrap" class="upload-progress hidden">
+                    <div id="uploadProgressBar" class="upload-progress-fill"></div>
+                </div>
                 <div class="modal-actions" style="margin-top: 12px;">
                     <button id="capturePhotoBtn" class="ctrl-btn primary" type="button">📸 ఫోటో తీయండి</button>
                     <button id="retakePhotoBtn" class="ctrl-btn secondary hidden" type="button">↩️ మళ్ళీ తీయండి</button>
                     <button id="confirmPhotoBtn" class="ctrl-btn primary hidden" type="button">✅ నిర్ధారించి పరీక్షించు</button>
+                    <button id="cancelUploadBtn" class="ctrl-btn danger hidden" type="button">✕ అప్‌లోడ్ ఆపు</button>
                 </div>
             </div>
 
@@ -185,7 +192,7 @@
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=6"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=7"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

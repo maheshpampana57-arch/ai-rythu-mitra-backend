@@ -3,8 +3,10 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=6';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=6';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=7';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=7';
+import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=7';
+import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=7';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -40,6 +42,9 @@ class RythuMitraApp {
         this.transcript = [];
         this.pendingTurnComplete = false;
         this.sessionMemory = { crop_name: null, current_problem: null, latest_diagnosis: null };
+        this.networkManager = null;
+        this.uploader = new SmartImageUploader();
+        this.compressedInfo = null;
 
         // Camera state
         this.cameraStream = null;
@@ -72,6 +77,7 @@ class RythuMitraApp {
         window.RythuMitraDebug = {
             getAvatarDiagnostics: () => this.avatar?.getDiagnostics(),
             getAudioMetrics: () => this.audio?.getMetrics(),
+            getNetworkMetrics: () => this.networkManager?.getMetrics(),
             setState: (s) => this.setAssistantState(s),
             setEmotion: (e) => this.avatar?.setEmotion(e),
             setGesture: (g, i) => this.avatar?.setGesture(g, i),
@@ -138,6 +144,13 @@ class RythuMitraApp {
 
         window.addEventListener('online', () => this._handleNetworkChange(true));
         window.addEventListener('offline', () => this._handleNetworkChange(false));
+
+        this.networkManager = new NetworkManager({
+            onModeChange: (mode, metrics) => this._onConnectivityModeChange(mode, metrics),
+        });
+        this.networkManager.start();
+        this._syncLowDataButton();
+        this._updateSyncPendingBadge();
     }
 
     _cacheElements() {
@@ -148,6 +161,8 @@ class RythuMitraApp {
             statePill: $('statePill'),
             stateText: $('stateText'),
             networkBadge: $('networkBadge'),
+            syncPendingBadge: $('syncPendingBadge'),
+            lowDataToggleBtn: $('lowDataToggleBtn'),
             micPermBadge: $('micPermBadge'),
             camPermBadge: $('camPermBadge'),
             waveformCanvas: $('waveformCanvas'),
@@ -179,6 +194,10 @@ class RythuMitraApp {
             capturePhotoBtn: $('capturePhotoBtn'),
             retakePhotoBtn: $('retakePhotoBtn'),
             confirmPhotoBtn: $('confirmPhotoBtn'),
+            cancelUploadBtn: $('cancelUploadBtn'),
+            uploadSizeInfo: $('uploadSizeInfo'),
+            uploadProgressWrap: $('uploadProgressWrap'),
+            uploadProgressBar: $('uploadProgressBar'),
             diagnosisSummaryBox: $('diagnosisSummaryBox'),
             doneCameraBtn: $('doneCameraBtn'),
             visualContextPanel: $('visualContextPanel'),
@@ -236,6 +255,12 @@ class RythuMitraApp {
         this.els.capturePhotoBtn.addEventListener('click', () => this._captureFrame());
         this.els.retakePhotoBtn.addEventListener('click', () => this._retakePhoto());
         this.els.confirmPhotoBtn.addEventListener('click', () => this._submitLeafPhoto());
+        this.els.cancelUploadBtn.addEventListener('click', () => this.uploader.cancel());
+        this.els.lowDataToggleBtn.addEventListener('click', () => {
+            const next = !this.networkManager?.manualLowData;
+            this.networkManager?.setManualLowData(next);
+            this._syncLowDataButton();
+        });
         this.els.doneCameraBtn.addEventListener('click', () => this.closeCameraModal());
         this.els.closeCtxPanelBtn.addEventListener('click', () =>
             this.els.visualContextPanel.classList.add('hidden')
@@ -291,10 +316,52 @@ class RythuMitraApp {
         }
     }
 
-    _updateNetworkBadge() {
-        if (!this.isOnline) {
+    _syncLowDataButton() {
+        if (!this.els.lowDataToggleBtn) return;
+        const on = Boolean(this.networkManager?.manualLowData || this.networkManager?.mode === NETWORK_MODES.LOW_BANDWIDTH);
+        this.els.lowDataToggleBtn.textContent = on ? '📶 లో-డేటా: ఆన్' : '📶 లో-డేటా: ఆఫ్';
+    }
+
+    _updateSyncPendingBadge() {
+        if (!this.els.syncPendingBadge) return;
+        const q = JSON.parse(localStorage.getItem('rythu_offline_diag_queue') || '[]');
+        if (q.length > 0) {
+            this.els.syncPendingBadge.textContent = `● Sync Pending (${q.length})`;
+            this.els.syncPendingBadge.classList.remove('hidden');
+        } else {
+            this.els.syncPendingBadge.classList.add('hidden');
+        }
+    }
+
+    _onConnectivityModeChange(mode, metrics) {
+        this.isOnline = mode !== NETWORK_MODES.OFFLINE;
+        this._syncLowDataButton();
+        this._updateNetworkBadge();
+
+        if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
+            this.els.offlineInputBar.classList.remove('hidden');
+            this.els.networkBadge.className = 'status-badge warning';
+            this.els.networkBadge.textContent = `● Low Data Mode Enabled (${metrics.lastRttMs}ms)`;
+        } else if (mode === NETWORK_MODES.OFFLINE) {
+            this.els.offlineInputBar.classList.remove('hidden');
             this.els.networkBadge.className = 'status-badge offline';
-            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్ (లోకల్)';
+            this.els.networkBadge.textContent = '● Offline Mode';
+        } else if (this.isOnline) {
+            this._syncOfflineHistory();
+        }
+    }
+
+    _updateNetworkBadge() {
+        const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
+        if (mode === NETWORK_MODES.OFFLINE || !this.isOnline) {
+            this.els.networkBadge.className = 'status-badge offline';
+            this.els.networkBadge.textContent = '● Offline Mode (ఆఫ్‌లైన్)';
+            this.els.offlineInputBar.classList.remove('hidden');
+            return;
+        }
+        if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
+            this.els.networkBadge.className = 'status-badge warning';
+            this.els.networkBadge.textContent = '● Low Data Mode Enabled (లో-డేటా)';
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
@@ -646,20 +713,20 @@ class RythuMitraApp {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-        canvas.toBlob((blob) => {
+        canvas.toBlob(async (blob) => {
             this.capturedBlob = blob;
-            this.els.capturedPreviewImg.src = URL.createObjectURL(blob);
+            await this._prepareCompressedPreview(blob);
             this.els.cameraVideo.classList.add('hidden');
             this.els.capturedPreviewImg.classList.remove('hidden');
             this.els.capturePhotoBtn.classList.add('hidden');
             this.els.retakePhotoBtn.classList.remove('hidden');
             this.els.confirmPhotoBtn.classList.remove('hidden');
-        }, 'image/jpeg', 0.9);
+        }, 'image/jpeg', 0.92);
     }
 
-    _handleGalleryFile(file) {
+    async _handleGalleryFile(file) {
         this.capturedBlob = file;
-        this.els.capturedPreviewImg.src = URL.createObjectURL(file);
+        await this._prepareCompressedPreview(file);
         this.els.cameraPermissionView.classList.add('hidden');
         this.els.cameraPreviewView.classList.remove('hidden');
         this.els.cameraVideo.classList.add('hidden');
@@ -667,6 +734,17 @@ class RythuMitraApp {
         this.els.capturePhotoBtn.classList.add('hidden');
         this.els.retakePhotoBtn.classList.remove('hidden');
         this.els.confirmPhotoBtn.classList.remove('hidden');
+    }
+
+    async _prepareCompressedPreview(rawBlob) {
+        const isLowBw = this.networkManager?.mode === NETWORK_MODES.LOW_BANDWIDTH;
+        const info = await compressLeafImage(rawBlob, isLowBw);
+        this.compressedInfo = info;
+        this.els.capturedPreviewImg.src = URL.createObjectURL(info.blob);
+        if (this.els.uploadSizeInfo) {
+            this.els.uploadSizeInfo.textContent = `అంచనా సైజు: ${info.compressedKB} KB (అసలు: ${info.originalKB} KB • ${info.width}×${info.height})`;
+            this.els.uploadSizeInfo.classList.remove('hidden');
+        }
     }
 
     _retakePhoto() {
@@ -688,25 +766,48 @@ class RythuMitraApp {
         this.setAssistantState('thinking');
         this.els.confirmPhotoBtn.disabled = true;
         this.els.confirmPhotoBtn.textContent = 'పరీక్షిస్తున్నాము...';
+        this.els.cancelUploadBtn?.classList.remove('hidden');
+        this.els.uploadProgressWrap?.classList.remove('hidden');
+        if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '5%';
+
+        const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
+        const isLowBw = mode === NETWORK_MODES.LOW_BANDWIDTH;
+        const uploadBlob = this.compressedInfo?.blob || this.capturedBlob;
 
         let result = null;
         try {
-            if (navigator.onLine) {
-                const formData = new FormData();
-                formData.append('file', this.capturedBlob, 'leaf.jpg');
-                const res = await fetch('/predict', { method: 'POST', body: formData });
-                if (res.ok) result = await res.json();
+            if (mode !== NETWORK_MODES.OFFLINE && navigator.onLine) {
+                result = await this.uploader.uploadWithRetry(uploadBlob, {
+                    farmerId: 'default_farmer',
+                    cropHint: this.sessionMemory.crop_name || '',
+                    onlineVerify: !isLowBw,
+                    compact: isLowBw,
+                    hash: this.compressedInfo?.hash || '',
+                    timeoutMs: isLowBw ? 20000 : 12000,
+                    onProgress: (pct) => {
+                        if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = `${pct}%`;
+                    },
+                });
             } else if (window.CropDocOffline) {
-                const file = new File([this.capturedBlob], 'leaf.jpg', { type: 'image/jpeg' });
+                const file = new File([uploadBlob], 'leaf.jpg', { type: 'image/jpeg' });
                 result = await window.CropDocOffline.predict(file);
+                result.mode = 'offline';
             }
         } catch (err) {
-            if (window.CropDocOffline) {
-                const file = new File([this.capturedBlob], 'leaf.jpg', { type: 'image/jpeg' });
-                result = await window.CropDocOffline.predict(file);
+            if (err.message === 'CANCELLED') {
+                this.showNotice('ఫోటో అప్‌లోడ్ రద్దు చేయబడింది.', 'info');
+            } else {
+                this.networkManager?.recordFailure();
+                if (window.CropDocOffline) {
+                    const file = new File([uploadBlob], 'leaf.jpg', { type: 'image/jpeg' });
+                    result = await window.CropDocOffline.predict(file);
+                    result.mode = 'offline';
+                }
             }
         }
 
+        this.els.cancelUploadBtn?.classList.add('hidden');
+        this.els.uploadProgressWrap?.classList.add('hidden');
         this.els.confirmPhotoBtn.disabled = false;
         this.els.confirmPhotoBtn.textContent = '✅ నిర్ధారించి పరీక్షించు';
 
@@ -906,6 +1007,7 @@ class RythuMitraApp {
         const queue = JSON.parse(localStorage.getItem('rythu_offline_diag_queue') || '[]');
         queue.push(record);
         localStorage.setItem('rythu_offline_diag_queue', JSON.stringify(queue));
+        this._updateSyncPendingBadge();
         this.showNotice('ఆఫ్‌లైన్ మోడ్: నివేదిక లోకల్‌గా సేవ్ చేయబడింది. ఇంటర్నెట్ వచ్చినప్పుడు సింక్ అవుతుంది.', 'warning');
     }
 
@@ -922,6 +1024,7 @@ class RythuMitraApp {
             });
             if (res.ok) {
                 localStorage.removeItem('rythu_offline_diag_queue');
+                this._updateSyncPendingBadge();
                 this.showNotice(`${records.length} ఆఫ్‌లైన్ నివేదికలు సింక్ చేయబడ్డాయి!`, 'success');
             }
         } catch { /* keep queue intact */ }

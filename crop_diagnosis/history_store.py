@@ -117,9 +117,20 @@ class FarmerHistoryStore:
             "summary_te": summary_te,
         }
 
-    def save_diagnosis(self, farmer_id: str, image_hash: str, prediction: Dict[str, Any], image_ref: str = "", mode: str = "online") -> int:
-        now_iso = datetime.now(timezone.utc).isoformat()
+    def save_diagnosis(self, farmer_id: str, image_hash: str, prediction: Dict[str, Any], image_ref: str = "", mode: str = "online", created_at: Optional[str] = None) -> int:
+        now_iso = created_at or datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            if image_hash:
+                existing = conn.execute(
+                    """
+                    SELECT id FROM diagnosis_history
+                    WHERE farmer_id = ? AND image_hash = ? AND crop = ? AND disease = ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (farmer_id, image_hash, prediction.get("crop", "Unknown"), prediction.get("disease", "Unknown")),
+                ).fetchone()
+                if existing:
+                    return int(existing["id"])
             cur = conn.execute(
                 """
                 INSERT INTO diagnosis_history (
