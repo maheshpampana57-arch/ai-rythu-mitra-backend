@@ -1,193 +1,158 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="te">
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9, user-scalable=0">
-    <meta name="description" content="CropDoc — Simple, clean crop disease detection for farmers.">
-    <meta name="theme-color" content="#2E7D32">
-    <title>CropDoc — Farmer Friendly Checker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="AI రైతు మిత్ర — రైతుల కోసం లైవ్ 3D తెలుగు వ్యవసాయ వాయిస్ సహాయకుడు.">
+    <meta name="theme-color" content="#0b1911">
+    <title>AI రైతు మిత్ర — లైవ్ 3D వ్యవసాయ సహాయకుడు</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./css/style.css?v=5">
-    <link rel="manifest" href="./manifest.json">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=1">
+    <link rel="manifest" href="/static/manifest.json">
 
-    <!-- API Configuration for GitHub Pages deployment -->
-    <script>
-        // Detect whether we're on GitHub Pages or localhost
-        const isGitHub = window.location.hostname.includes('github.io');
-        const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        
-        window.CROP_DOC_CONFIG = {
-            apiURL: isLocalhost
-                ? 'http://localhost:8000'  // Local development
-                : 'https://plant-disease-project.vercel.app'  // Production Vercel backend
-        };
-        
-        console.log('🌍 Deployment detected:', isGitHub ? 'GitHub Pages' : isLocalhost ? 'Localhost' : 'Other');
-        console.log('📡 API URL:', window.CROP_DOC_CONFIG.apiURL);
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
     </script>
-
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
 </head>
 
 <body>
-
-    <!-- ═══ HEADER (Sticky) ═══ -->
-    <header class="site-header">
-        <div class="container header-container">
-            <div class="header-left">
-                <img src="./logo.png" alt="CropDoc Logo" class="header-logo">
-                <h1 class="header-title">CropDoc</h1>
+    <div class="app-shell">
+        <!-- Top Status Bar -->
+        <header class="top-bar">
+            <div class="brand">
+                <img src="/static/logo.png" alt="Rythu Mitra Logo" class="brand-logo">
+                <div>
+                    <div class="brand-title">AI రైతు మిత్ర</div>
+                    <div class="brand-sub">లైవ్ తెలుగు వ్యవసాయ సహాయకుడు</div>
+                </div>
             </div>
-            <div class="header-right">
-                <span class="online-status" id="onlineStatus">
-                    <span class="status-dot"></span> Offline Ready
-                </span>
+            <div class="status-group">
+                <span id="networkBadge" class="status-badge">● తనిఖీ చేస్తోంది...</span>
+                <span id="micPermBadge" class="perm-badge">🎤 మైక్: సిద్ధం</span>
+                <span id="camPermBadge" class="perm-badge">📷 కెమెరా: సిద్ధం</span>
+                <a href="/cropdoc" class="legacy-link" title="CropDoc Classic">🌿 CropDoc</a>
             </div>
-        </div>
-    </header>
+        </header>
 
-    <!-- ═══ TAGLINE ═══ -->
-    <div class="tagline-bar">
-        <div class="container">
-            <p>Take photo → Detect disease → Get treatment</p>
+        <!-- Notice Banner -->
+        <div id="noticeBanner" class="notice-banner" role="alert"></div>
+
+        <!-- Central 3D Human Assistant Stage -->
+        <main class="stage-wrapper">
+            <div id="avatarStage" class="avatar-stage" aria-label="3D Rythu Mitra Assistant"></div>
+            <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర 3D రూపాన్ని సిద్ధం చేస్తున్నాము...</div>
+        </main>
+
+        <!-- Bottom Live Conversation HUD -->
+        <section class="bottom-hud">
+            <div class="state-row">
+                <div id="statePill" class="state-pill" data-state="idle">
+                    <span class="state-dot"></span>
+                    <span id="stateText">సిద్ధంగా ఉన్నాను</span>
+                </div>
+                <canvas id="waveformCanvas" class="waveform-canvas" width="190" height="32"></canvas>
+            </div>
+
+            <!-- Conversation Transcript -->
+            <div id="transcriptDrawer" class="transcript-drawer">
+                <div class="transcript-header">
+                    <span>💬 సంభాషణ వివరాలు (Transcript)</span>
+                    <div class="transcript-actions">
+                        <button id="clearTranscriptBtn" class="btn-chip" type="button">క్లియర్</button>
+                        <button id="toggleTranscriptBtn" class="btn-chip" type="button">దాచు / చూపు</button>
+                    </div>
+                </div>
+                <div id="transcriptList" class="transcript-list"></div>
+            </div>
+
+            <!-- Offline / Fallback Text Input -->
+            <div id="offlineInputBar" class="offline-input-bar hidden">
+                <input id="offlineTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి (ఉదా: మిరప ఆకుపై పసుపు మచ్చలు)..." autocomplete="off">
+                <button id="offlineSendBtn" class="ctrl-btn secondary" type="button">పంపు</button>
+            </div>
+
+            <!-- Main Call Controls -->
+            <div class="controls-bar">
+                <button id="startCallBtn" class="ctrl-btn primary" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
+                <button id="muteBtn" class="ctrl-btn secondary hidden" type="button">🔇 మ్యూట్</button>
+                <button id="cameraBtn" class="ctrl-btn secondary" type="button">📷 ఆకు ఫోటో</button>
+                <button id="endCallBtn" class="ctrl-btn danger hidden" type="button">📞 కాల్ ముగించు</button>
+            </div>
+        </section>
+    </div>
+
+    <!-- Integrated Crop Camera Modal -->
+    <div id="cameraModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="పంట ఆకు కెమెరా">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>📷 పంట ఆకు పరీక్ష (CropDoc)</h3>
+                <button id="closeCameraBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
+            </div>
+
+            <!-- Step 1: Explain & Ask Permission -->
+            <div id="cameraPermissionView">
+                <p id="cameraReasonText" style="line-height: 1.55; margin-bottom: 14px;"></p>
+                <div class="modal-actions">
+                    <button id="allowCameraBtn" class="ctrl-btn primary" type="button">📷 కెమెరా తెరవండి</button>
+                    <button id="galleryFallbackBtn" class="ctrl-btn secondary" type="button">🖼️ గ్యాలరీ ఫోటో</button>
+                    <input id="galleryFileInput" type="file" accept="image/*" class="hidden">
+                </div>
+            </div>
+
+            <!-- Step 2: Live Camera & Confirmation -->
+            <div id="cameraPreviewView" class="hidden">
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 8px;">
+                    ఆకును గ్రీన్ బాక్స్ మధ్యలో స్పష్టమైన వెలుతురులో ఉంచండి.
+                </p>
+                <div class="camera-frame">
+                    <video id="cameraVideo" autoplay playsinline muted></video>
+                    <img id="capturedPreviewImg" class="hidden" alt="Captured leaf">
+                    <div class="leaf-guide-box"></div>
+                    <canvas id="cameraCanvas" class="hidden"></canvas>
+                </div>
+                <div class="modal-actions" style="margin-top: 12px;">
+                    <button id="capturePhotoBtn" class="ctrl-btn primary" type="button">📸 ఫోటో తీయండి</button>
+                    <button id="retakePhotoBtn" class="ctrl-btn secondary hidden" type="button">↩️ మళ్ళీ తీయండి</button>
+                    <button id="confirmPhotoBtn" class="ctrl-btn primary hidden" type="button">✅ నిర్ధారించి పరీక్షించు</button>
+                </div>
+            </div>
+
+            <!-- Step 3: Diagnosis Summary -->
+            <div id="cameraResultView" class="hidden">
+                <div id="diagnosisSummaryBox" class="diag-box"></div>
+                <div class="modal-actions" style="margin-top: 12px;">
+                    <button id="doneCameraBtn" class="ctrl-btn primary" type="button">🎙️ సంభాషణకు తిరిగి వెళ్ళండి</button>
+                </div>
+            </div>
         </div>
     </div>
 
-    <!-- ═══ MAIN APP ═══ -->
-    <main class="app-container">
-        <div class="container">
+    <!-- Offline CropDoc Engine -->
+    <script src="/static/js/preprocess.js" defer></script>
+    <script src="/static/js/storage.js" defer></script>
+    <script src="/static/js/offline.js?v=13" defer></script>
 
-            <!-- Error Banner -->
-            <div class="error-banner" id="errorBanner" role="alert"></div>
+    <!-- Live 3D Rythu Mitra App -->
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=1"></script>
 
-            <!-- Upload Card -->
-            <section class="card upload-card" id="uploadCard">
-                <h2 class="card-title">🌿 Check Your Crop</h2>
-                <p class="card-subtitle">Choose a photo of a sick leaf to see what's wrong.</p>
-
-                <div class="upload-zone" id="uploadZone" role="button" tabindex="0">
-                    <div class="zone-illustration">📸</div>
-                    <p class="zone-text">Tap to select photo</p>
-                    <p class="zone-subtext">JPEG or PNG, max 10MB</p>
-                </div>
-                <input type="file" id="fileInput" accept="image/*" class="hidden">
-
-                <button class="btn btn-primary" id="uploadBtn">
-                    🖼️ Upload Leaf Photo
-                </button>
-            </section>
-
-            <!-- Preview Card -->
-            <section class="card preview-card hidden" id="previewCard">
-                <h2 class="card-title">📸 Leaf Preview</h2>
-                <div class="preview-frame">
-                    <img id="previewImage" src="" alt="Selected leaf preview">
-                </div>
-
-                <div class="preview-actions">
-                    <button class="btn btn-primary" id="analyzeBtn">
-                        🔍 Check Disease
-                    </button>
-                    <button class="btn btn-outline" id="clearBtn">
-                        ↩️ Change Photo
-                    </button>
-                </div>
-            </section>
-
-            <!-- Loading View -->
-            <section class="loading-view hidden" id="loadingSection">
-                <div class="loading-spinner">🌿</div>
-                <p>Checking disease...</p>
-                <small>Analyzing leaf patterns</small>
-            </section>
-
-            <!-- Result Section -->
-            <section class="result-view hidden" id="resultSection">
-                <div class="card result-card">
-                    <div class="result-header">
-                        <div class="result-icon-box" id="resultEmoji">🌿</div>
-                        <div class="result-meta">
-                            <h2 id="resultDisease" class="disease-name">Disease Name</h2>
-                            <p id="resultCrop" class="crop-name">Crop Type</p>
-                        </div>
-                    </div>
-
-                    <div class="confidence-box">
-                        <div class="confidence-label">
-                            Confidence: <span id="resultConfidence">0%</span>
-                        </div>
-                        <div class="confidence-track">
-                            <div class="confidence-fill" id="confidenceBar"></div>
-                        </div>
-                    </div>
-
-                    <div class="result-details">
-                        <div class="detail-block">
-                            <h3>💊 Treatment Steps</h3>
-                            <ul id="resultTreatment" class="treatment-list"></ul>
-                        </div>
-                        <div class="detail-block">
-                            <h3>🛡️ Prevention</h3>
-                            <p id="resultPrevention">Loading...</p>
-                        </div>
-                    </div>
-
-                    <button class="btn btn-primary" id="newScanBtn">
-                        🔄 Check Another Leaf
-                    </button>
-                </div>
-            </section>
-
-            <!-- HISTORY SECTION -->
-            <section class="history-section" id="historySection">
-                <div class="section-header">
-                    <h2 class="section-title">🕒 Previous Reports</h2>
-                    <button class="btn-text" id="clearHistoryBtn">Clear All</button>
-                </div>
-
-                <div class="history-list" id="historyList">
-                    <!-- History cards will be injected here -->
-                    <div class="empty-history" id="emptyHistory">
-                        <p>No reports yet. Your checks will show up here.</p>
-                    </div>
-                </div>
-            </section>
-
-        </div>
-    </main>
-
-    <!-- ═══ FOOTER ═══ -->
-    <footer class="site-footer">
-        <div class="container">
-            <p class="footer-copy">&copy; 2026 CropDoc</p>
-            <p class="footer-badge">Made for Farmers</p>
-            <p class="footer-contact">support@cropdoc.com</p>
-        </div>
-    </footer>
-
-    <!-- Scripts -->
-    <script src="./js/preprocess.js"></script>
-    <script src="./js/storage.js"></script>
-    <script src="./js/offline.js?v=13"></script>
-    <script src="./js/app-farmer.js?v=13"></script>
     <script>
-        // Service worker registration
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js').catch(err => {
+                navigator.serviceWorker.register('/sw.js').catch((err) => {
                     console.warn('Service Worker registration failed:', err);
                 });
             });
         }
-        
-        // Start Farmer App
-        document.addEventListener('DOMContentLoaded', () => {
-            if (window.FarmerApp) window.FarmerApp.init();
-        });
     </script>
 </body>
 

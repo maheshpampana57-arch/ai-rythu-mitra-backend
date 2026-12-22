@@ -6,20 +6,34 @@
  * - Graceful offline fallbacks
  */
 
-const CACHE_NAME = 'cropdoc-v13';
+const CACHE_NAME = 'rythu-mitra-v1';
 const FONT_CACHE = 'cropdoc-fonts-v1';
-const MODEL_CACHE = 'cropdoc-models-v1';
+const MODEL_CACHE = 'cropdoc-models-v2';
 
 const STATIC_ASSETS = [
-    './',
-    './index.html',
-    './css/style.css',
-    './js/app.js',
-    './js/offline.js',
-    './js/preprocess.js',
-    './js/storage.js',
-    './manifest.json',
-    'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js'
+    '/',
+    '/cropdoc',
+    '/static/index.html',
+    '/static/cropdoc.html',
+    '/static/css/style.css',
+    '/static/css/rythu-mitra.css?v=1',
+    '/static/js/app-farmer.js',
+    '/static/js/avatar-3d.js',
+    '/static/js/voice-audio.js',
+    '/static/js/rythu-mitra-app.js?v=1',
+    '/static/js/offline.js',
+    '/static/js/preprocess.js',
+    '/static/js/storage.js',
+    '/static/manifest.json',
+    '/static/logo.png',
+    '/knowledge_base.json',
+    'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/DRACOLoader.js',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/draco_decoder.js',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm',
+    'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js'
 ];
 
 const FONT_ASSETS = [
@@ -28,10 +42,11 @@ const FONT_ASSETS = [
 ];
 
 const MODEL_ASSETS = [
-    './models/model.json',
-    './models/group1-shard1of3.bin',
-    './models/group1-shard2of3.bin',
-    './models/group1-shard3of3.bin'
+    '/static/models/rythu-mitra.glb',
+    '/static/models/model.json',
+    '/static/models/group1-shard1of3.bin',
+    '/static/models/group1-shard2of3.bin',
+    '/static/models/group1-shard3of3.bin'
 ];
 
 // ─── Install: Pre-cache all critical assets ───

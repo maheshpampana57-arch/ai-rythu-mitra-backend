@@ -1,0 +1,730 @@
+/**
+ * AI Rythu Mitra — Live Voice & Camera Conversation Controller
+ * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
+ */
+
+import { RythuAvatar3D } from '/static/js/avatar-3d.js';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js';
+
+const INITIAL_GREETING_TE =
+    'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
+
+const STATE_LABELS_TE = {
+    idle: 'సిద్ధంగా ఉన్నాను',
+    listening: 'మీ మాట వింటున్నాను...',
+    thinking: 'ఆలోచిస్తున్నాను...',
+    speaking: 'సమాధానం చెబుతున్నాను...',
+    camera_guidance: 'ఆకు ఫోటో తీయడానికి సహాయం...',
+    diagnosis_explanation: 'పంట పరీక్ష ఫలితం వివరిస్తున్నాను...',
+};
+
+const TRANSCRIPT_STORAGE_KEY = 'rythu_mitra_transcript_v1';
+
+class RythuMitraApp {
+    constructor() {
+        this.avatar = null;
+        this.audio = null;
+        this.ws = null;
+        this.isCallActive = false;
+        this.isMuted = false;
+        this.isOnline = navigator.onLine;
+        this.providerStatus = { ready: false, has_api_key: false };
+        this.reconnectAttempts = 0;
+        this.maxReconnectAttempts = 4;
+        this.heartbeatTimer = null;
+
+        this.currentState = 'idle';
+        this.micLevel = 0;
+        this.assistantLevel = 0;
+        this.transcript = [];
+
+        // Camera state
+        this.cameraStream = null;
+        this.capturedBlob = null;
+        this.pendingCameraReason = '';
+
+        this.els = {};
+    }
+
+    async init() {
+        this._cacheElements();
+        this._bindEvents();
+        this._loadTranscript();
+        this._updateNetworkBadge();
+
+        // Initialize 3D character centrally
+        this.avatar = new RythuAvatar3D(this.els.avatarStage, {
+            modelUrl: '/static/models/rythu-mitra.glb',
+            onLoaded: (info) => {
+                this.els.avatarLoader.classList.add('hidden');
+                console.log('3D Avatar loaded:', info);
+            },
+            onError: () => {
+                this.els.avatarLoader.textContent = '3D మోడల్ లోడ్ కాలేదు. దయచేసి పేజీని రిఫ్రెష్ చేయండి.';
+            },
+        });
+        this.avatar.init();
+
+        // Expose diagnostics for testing
+        window.RythuMitraDebug = {
+            getAvatarDiagnostics: () => this.avatar?.getDiagnostics(),
+            setState: (s) => this.setAssistantState(s),
+            getState: () => this.currentState,
+        };
+
+        // Initialize Audio Engine
+        this.audio = new VoiceAudioEngine({
+            onPcmChunk: (pcmBuffer) => {
+                if (this.ws && this.ws.readyState === WebSocket.OPEN && this.isCallActive) {
+                    this.ws.send(pcmBuffer);
+                }
+            },
+            onSpeechStart: () => {
+                if (this.isCallActive) {
+                    this.setAssistantState('listening');
+                }
+            },
+            onSpeechEnd: () => {
+                if (this.isCallActive && this.currentState === 'listening') {
+                    this.setAssistantState('thinking');
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        this.ws.send(JSON.stringify({ type: 'audio_stream_end' }));
+                    }
+                }
+            },
+            onMicLevel: (lvl) => {
+                this.micLevel = lvl;
+            },
+            onAssistantLevel: (lvl, high) => {
+                this.assistantLevel = lvl;
+                this.avatar?.setSpeechAmplitude(lvl, high);
+            },
+            onBargeIn: () => {
+                this.setAssistantState('listening');
+            },
+        });
+
+        this._startWaveformLoop();
+        await this._checkVoiceStatus();
+
+        // Add initial greeting if transcript is empty
+        if (this.transcript.length === 0) {
+            this.appendTranscript('assistant', INITIAL_GREETING_TE);
+        }
+
+        window.addEventListener('online', () => this._handleNetworkChange(true));
+        window.addEventListener('offline', () => this._handleNetworkChange(false));
+    }
+
+    _cacheElements() {
+        const $ = (id) => document.getElementById(id);
+        this.els = {
+            avatarStage: $('avatarStage'),
+            avatarLoader: $('avatarLoader'),
+            statePill: $('statePill'),
+            stateText: $('stateText'),
+            networkBadge: $('networkBadge'),
+            micPermBadge: $('micPermBadge'),
+            camPermBadge: $('camPermBadge'),
+            waveformCanvas: $('waveformCanvas'),
+            transcriptList: $('transcriptList'),
+            transcriptDrawer: $('transcriptDrawer'),
+            toggleTranscriptBtn: $('toggleTranscriptBtn'),
+            clearTranscriptBtn: $('clearTranscriptBtn'),
+            startCallBtn: $('startCallBtn'),
+            muteBtn: $('muteBtn'),
+            cameraBtn: $('cameraBtn'),
+            endCallBtn: $('endCallBtn'),
+            offlineInputBar: $('offlineInputBar'),
+            offlineTextInput: $('offlineTextInput'),
+            offlineSendBtn: $('offlineSendBtn'),
+            noticeBanner: $('noticeBanner'),
+            // Camera Modal
+            cameraModal: $('cameraModal'),
+            cameraPermissionView: $('cameraPermissionView'),
+            cameraPreviewView: $('cameraPreviewView'),
+            cameraResultView: $('cameraResultView'),
+            cameraReasonText: $('cameraReasonText'),
+            allowCameraBtn: $('allowCameraBtn'),
+            galleryFallbackBtn: $('galleryFallbackBtn'),
+            galleryFileInput: $('galleryFileInput'),
+            closeCameraBtn: $('closeCameraBtn'),
+            cameraVideo: $('cameraVideo'),
+            cameraCanvas: $('cameraCanvas'),
+            capturedPreviewImg: $('capturedPreviewImg'),
+            capturePhotoBtn: $('capturePhotoBtn'),
+            retakePhotoBtn: $('retakePhotoBtn'),
+            confirmPhotoBtn: $('confirmPhotoBtn'),
+            diagnosisSummaryBox: $('diagnosisSummaryBox'),
+            doneCameraBtn: $('doneCameraBtn'),
+        };
+    }
+
+    _bindEvents() {
+        this.els.startCallBtn.addEventListener('click', () => this.startConversation());
+        this.els.endCallBtn.addEventListener('click', () => this.endConversation());
+        this.els.muteBtn.addEventListener('click', () => this.toggleMute());
+        this.els.cameraBtn.addEventListener('click', () =>
+            this.openCameraModal('మీ పంట ఆకును స్పష్టంగా చూపించండి. నేను వ్యాధిని గుర్తించి చికిత్స చెబుతాను.')
+        );
+
+        this.els.toggleTranscriptBtn.addEventListener('click', () => {
+            this.els.transcriptDrawer.classList.toggle('collapsed');
+        });
+        this.els.clearTranscriptBtn.addEventListener('click', () => {
+            this.transcript = [];
+            localStorage.removeItem(TRANSCRIPT_STORAGE_KEY);
+            this._renderTranscript();
+        });
+
+        // Offline / fallback text input
+        this.els.offlineSendBtn.addEventListener('click', () => this._sendFallbackText());
+        this.els.offlineTextInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') this._sendFallbackText();
+        });
+
+        // Camera modal events
+        this.els.closeCameraBtn.addEventListener('click', () => this.closeCameraModal());
+        this.els.allowCameraBtn.addEventListener('click', () => this._startCameraStream());
+        this.els.galleryFallbackBtn.addEventListener('click', () => this.els.galleryFileInput.click());
+        this.els.galleryFileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                this._handleGalleryFile(e.target.files[0]);
+            }
+        });
+        this.els.capturePhotoBtn.addEventListener('click', () => this._captureFrame());
+        this.els.retakePhotoBtn.addEventListener('click', () => this._retakePhoto());
+        this.els.confirmPhotoBtn.addEventListener('click', () => this._submitLeafPhoto());
+        this.els.doneCameraBtn.addEventListener('click', () => this.closeCameraModal());
+    }
+
+    async _checkVoiceStatus() {
+        if (!navigator.onLine) {
+            this.providerStatus = { ready: false, has_api_key: false };
+            this._updateNetworkBadge();
+            return;
+        }
+        try {
+            const res = await fetch('/api/voice/status');
+            if (res.ok) {
+                this.providerStatus = await res.json();
+            }
+        } catch {
+            this.providerStatus = { ready: false, has_api_key: false };
+        }
+        this._updateNetworkBadge();
+    }
+
+    _handleNetworkChange(online) {
+        this.isOnline = online;
+        this._updateNetworkBadge();
+        if (!online) {
+            this.showNotice(
+                'ఇంటర్నెట్ కనెక్షన్ పోయింది. ఆఫ్‌లైన్ మోడ్‌లో CropDoc లోకల్ పరీక్ష అందుబాటులో ఉంది.',
+                'warning'
+            );
+            if (this.ws) {
+                this.ws.close();
+                this.ws = null;
+            }
+            this.setAssistantState('idle');
+        } else {
+            this.showNotice('ఇంటర్నెట్ మళ్ళీ వచ్చింది! లైవ్ వాయిస్ కనెక్ట్ చేసుకోవచ్చు.', 'success');
+            this._checkVoiceStatus();
+            if (this.isCallActive) {
+                this._connectWebSocket();
+            }
+        }
+    }
+
+    _updateNetworkBadge() {
+        if (!this.isOnline) {
+            this.els.networkBadge.className = 'status-badge offline';
+            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్ (లోకల్)';
+            this.els.offlineInputBar.classList.remove('hidden');
+            return;
+        }
+
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.els.networkBadge.className = 'status-badge live';
+            this.els.networkBadge.textContent = '● లైవ్ కనెక్షన్ (Gemini Live)';
+            this.els.offlineInputBar.classList.add('hidden');
+        } else if (this.providerStatus.ready) {
+            this.els.networkBadge.className = 'status-badge ready';
+            this.els.networkBadge.textContent = '● ఆన్‌లైన్ సిద్ధం';
+            this.els.offlineInputBar.classList.add('hidden');
+        } else {
+            this.els.networkBadge.className = 'status-badge warning';
+            this.els.networkBadge.textContent = '● ఆన్‌లైన్ (API కీ అవసరం)';
+            this.els.offlineInputBar.classList.remove('hidden');
+        }
+    }
+
+    setAssistantState(state) {
+        this.currentState = state;
+        this.els.stateText.textContent = STATE_LABELS_TE[state] || state;
+        this.els.statePill.dataset.state = state;
+        this.avatar?.setState(state);
+    }
+
+    showNotice(msg, type = 'info') {
+        this.els.noticeBanner.textContent = msg;
+        this.els.noticeBanner.dataset.type = type;
+        this.els.noticeBanner.classList.add('visible');
+        clearTimeout(this._noticeTimer);
+        this._noticeTimer = setTimeout(() => {
+            this.els.noticeBanner.classList.remove('visible');
+        }, 6500);
+    }
+
+    async startConversation() {
+        if (this.isCallActive) return;
+
+        // 1. Request microphone permission
+        try {
+            await this.audio.requestMicAndStart();
+            this.els.micPermBadge.textContent = '🎤 మైక్: అనుమతి ఉంది';
+            this.els.micPermBadge.classList.add('granted');
+        } catch (err) {
+            this.els.micPermBadge.textContent = '🎤 మైక్: అనుమతి లేదు';
+            this.showNotice('మైక్రోఫోన్ అనుమతి అవసరం. దయచేసి బ్రౌజర్‌లో మైక్ అనుమతించండి.', 'error');
+            return;
+        }
+
+        this.isCallActive = true;
+        this.isMuted = false;
+        this.els.startCallBtn.classList.add('hidden');
+        this.els.muteBtn.classList.remove('hidden');
+        this.els.endCallBtn.classList.remove('hidden');
+        this.els.muteBtn.textContent = '🔇 మ్యూట్';
+
+        if (!navigator.onLine) {
+            this.setAssistantState('idle');
+            this.showNotice('ప్రస్తుతం ఇంటర్నెట్ లేదు. ఆఫ్‌లైన్ లోకల్ మోడ్‌లో టెక్స్ట్ లేదా కెమెరా వాడండి.', 'warning');
+            return;
+        }
+
+        this._connectWebSocket();
+    }
+
+    _connectWebSocket() {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${window.location.host}/ws/voice`;
+
+        if (this.ws) {
+            try { this.ws.close(); } catch {}
+        }
+
+        this.ws = new WebSocket(wsUrl);
+        this.ws.binaryType = 'arraybuffer';
+
+        this.ws.onopen = () => {
+            this.reconnectAttempts = 0;
+            this._updateNetworkBadge();
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = setInterval(() => {
+                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify({ type: 'ping' }));
+                }
+            }, 25000);
+        };
+
+        this.ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+                if (this.currentState !== 'speaking' && this.currentState !== 'diagnosis_explanation') {
+                    this.setAssistantState('speaking');
+                }
+                this.audio.enqueuePcm24k(event.data);
+                return;
+            }
+
+            let data;
+            try {
+                data = JSON.parse(event.data);
+            } catch {
+                return;
+            }
+
+            if (data.type === 'ready') {
+                this._updateNetworkBadge();
+                this.setAssistantState('listening');
+                this.showNotice('రైతు మిత్ర లైవ్ సంభాషణ ప్రారంభమైంది. తెలుగులో మాట్లాడండి!', 'success');
+            } else if (data.type === 'provider_unavailable') {
+                this._updateNetworkBadge();
+                this.setAssistantState('idle');
+                this.showNotice(data.message_te || data.reason, 'warning');
+                this.appendTranscript('assistant', data.message_te || data.reason);
+            } else if (data.type === 'input_transcript' && data.text) {
+                this.appendTranscript('farmer', data.text, true);
+            } else if (data.type === 'output_transcript' && data.text) {
+                this.appendTranscript('assistant', data.text, true);
+            } else if (data.type === 'turn_complete') {
+                if (this.isCallActive) {
+                    this.setAssistantState('listening');
+                } else {
+                    this.setAssistantState('idle');
+                }
+            } else if (data.type === 'interrupted') {
+                this.audio.clearPlaybackQueue();
+                this.setAssistantState('listening');
+            } else if (data.type === 'camera_request') {
+                this.setAssistantState('camera_guidance');
+                this.openCameraModal(
+                    data.reason || 'అవునా రైతు గారూ! ఆ ఆకును నాకు చూపించండి. కెమెరా తెరిచి ఒక ఫోటో తీసుకుందాం.'
+                );
+            } else if (data.type === 'go_away') {
+                this.showNotice('సెషన్ మళ్ళీ కనెక్ట్ అవుతోంది...', 'info');
+                this._connectWebSocket();
+            } else if (data.type === 'error') {
+                this.showNotice(data.message_te || data.message || 'కనెక్షన్ లోపం', 'error');
+            }
+        };
+
+        this.ws.onclose = () => {
+            clearInterval(this.heartbeatTimer);
+            this._updateNetworkBadge();
+            if (this.isCallActive && navigator.onLine && this.providerStatus.ready) {
+                if (this.reconnectAttempts < this.maxReconnectAttempts) {
+                    this.reconnectAttempts++;
+                    const delay = Math.min(5000, 1000 * this.reconnectAttempts);
+                    setTimeout(() => {
+                        if (this.isCallActive) this._connectWebSocket();
+                    }, delay);
+                }
+            }
+        };
+    }
+
+    endConversation() {
+        this.isCallActive = false;
+        clearInterval(this.heartbeatTimer);
+        if (this.ws) {
+            try {
+                if (this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify({ type: 'stop' }));
+                }
+                this.ws.close();
+            } catch {}
+            this.ws = null;
+        }
+        this.audio?.stop();
+        this.setAssistantState('idle');
+        this._updateNetworkBadge();
+
+        this.els.startCallBtn.classList.remove('hidden');
+        this.els.muteBtn.classList.add('hidden');
+        this.els.endCallBtn.classList.add('hidden');
+    }
+
+    toggleMute() {
+        this.isMuted = !this.isMuted;
+        this.audio?.setMuted(this.isMuted);
+        this.els.muteBtn.textContent = this.isMuted ? '🔊 అన్‌మ్యూట్' : '🔇 మ్యూట్';
+        this.els.muteBtn.classList.toggle('muted', this.isMuted);
+    }
+
+    async _sendFallbackText() {
+        const text = this.els.offlineTextInput.value.trim();
+        if (!text) return;
+        this.els.offlineTextInput.value = '';
+        this.appendTranscript('farmer', text);
+
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.setAssistantState('thinking');
+            this.ws.send(JSON.stringify({ type: 'text', text }));
+            return;
+        }
+
+        // Honest local rule-based fallback
+        this.setAssistantState('thinking');
+        try {
+            const res = await fetch('/api/voice/offline-reply', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                this.appendTranscript('assistant', data.telugu_text);
+                this._speakLocalFallback(data.telugu_text);
+                if (data.open_camera_suggested) {
+                    this.openCameraModal(data.telugu_text);
+                }
+                return;
+            }
+        } catch {
+            // Pure browser offline fallback if backend unreachable
+        }
+        const localMsg =
+            'ప్రస్తుతం ఆఫ్‌లైన్ మోడ్‌లో ఉన్నాము. దయచేసి కెమెరా బటన్ నొక్కి ఆకు ఫోటో తీయండి — లోకల్ CropDoc మోడల్‌తో పరీక్షిస్తాను.';
+        this.appendTranscript('assistant', localMsg);
+        this._speakLocalFallback(localMsg);
+    }
+
+    _speakLocalFallback(teluguText) {
+        if (!('speechSynthesis' in window)) {
+            this.setAssistantState('idle');
+            return;
+        }
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(teluguText);
+        utter.lang = 'te-IN';
+        utter.rate = 0.95;
+        utter.onstart = () => {
+            this.setAssistantState('speaking');
+            this.avatar?.setSpeechAmplitude(0.45, 0.2);
+        };
+        utter.onend = () => {
+            this.avatar?.setSpeechAmplitude(0, 0);
+            this.setAssistantState('idle');
+        };
+        window.speechSynthesis.speak(utter);
+    }
+
+    // ─── Transcript Management ───
+    appendTranscript(role, text, mergeStreaming = false) {
+        if (!text) return;
+        const last = this.transcript[this.transcript.length - 1];
+        if (mergeStreaming && last && last.role === role && Date.now() - last.ts < 8000) {
+            last.text = (last.text + ' ' + text).replace(/\s+/g, ' ').trim();
+            last.ts = Date.now();
+        } else {
+            this.transcript.push({ role, text: text.trim(), ts: Date.now() });
+        }
+        if (this.transcript.length > 50) {
+            this.transcript = this.transcript.slice(-50);
+        }
+        localStorage.setItem(TRANSCRIPT_STORAGE_KEY, JSON.stringify(this.transcript));
+        this._renderTranscript();
+    }
+
+    _loadTranscript() {
+        try {
+            const raw = localStorage.getItem(TRANSCRIPT_STORAGE_KEY);
+            if (raw) this.transcript = JSON.parse(raw);
+        } catch {
+            this.transcript = [];
+        }
+        this._renderTranscript();
+    }
+
+    _renderTranscript() {
+        this.els.transcriptList.innerHTML = '';
+        for (const item of this.transcript) {
+            const div = document.createElement('div');
+            div.className = `msg-bubble ${item.role}`;
+            const label = item.role === 'farmer' ? '👨‍🌾 రైతు' : '🌾 రైతు మిత్ర';
+            div.innerHTML = `<span class="msg-role">${label}</span><p class="msg-text"></p>`;
+            div.querySelector('.msg-text').textContent = item.text;
+            this.els.transcriptList.appendChild(div);
+        }
+        this.els.transcriptList.scrollTop = this.els.transcriptList.scrollHeight;
+    }
+
+    // ─── Integrated Crop Camera Flow ───
+    openCameraModal(reason) {
+        this.pendingCameraReason = reason;
+        this.els.cameraReasonText.textContent = reason;
+        this.els.cameraModal.classList.remove('hidden');
+        this.els.cameraPermissionView.classList.remove('hidden');
+        this.els.cameraPreviewView.classList.add('hidden');
+        this.els.cameraResultView.classList.add('hidden');
+        this.setAssistantState('camera_guidance');
+    }
+
+    closeCameraModal() {
+        this._stopCameraStream();
+        this.els.cameraModal.classList.add('hidden');
+        this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
+    }
+
+    async _startCameraStream() {
+        try {
+            this.cameraStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                audio: false,
+            });
+            this.els.camPermBadge.textContent = '📷 కెమెరా: అనుమతి ఉంది';
+            this.els.camPermBadge.classList.add('granted');
+
+            this.els.cameraVideo.srcObject = this.cameraStream;
+            this.els.cameraPermissionView.classList.add('hidden');
+            this.els.cameraPreviewView.classList.remove('hidden');
+            this.els.cameraVideo.classList.remove('hidden');
+            this.els.capturedPreviewImg.classList.add('hidden');
+            this.els.capturePhotoBtn.classList.remove('hidden');
+            this.els.retakePhotoBtn.classList.add('hidden');
+            this.els.confirmPhotoBtn.classList.add('hidden');
+        } catch (err) {
+            this.els.camPermBadge.textContent = '📷 కెమెరా: అనుమతి లేదు';
+            this.showNotice('కెమెరా అందుబాటులో లేదు. గ్యాలరీ నుండి ఫోటో ఎంచుకోండి.', 'warning');
+        }
+    }
+
+    _stopCameraStream() {
+        if (this.cameraStream) {
+            this.cameraStream.getTracks().forEach((t) => t.stop());
+            this.cameraStream = null;
+        }
+    }
+
+    _captureFrame() {
+        const video = this.els.cameraVideo;
+        const canvas = this.els.cameraCanvas;
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        canvas.toBlob((blob) => {
+            this.capturedBlob = blob;
+            this.els.capturedPreviewImg.src = URL.createObjectURL(blob);
+            this.els.cameraVideo.classList.add('hidden');
+            this.els.capturedPreviewImg.classList.remove('hidden');
+            this.els.capturePhotoBtn.classList.add('hidden');
+            this.els.retakePhotoBtn.classList.remove('hidden');
+            this.els.confirmPhotoBtn.classList.remove('hidden');
+        }, 'image/jpeg', 0.9);
+    }
+
+    _handleGalleryFile(file) {
+        this.capturedBlob = file;
+        this.els.capturedPreviewImg.src = URL.createObjectURL(file);
+        this.els.cameraPermissionView.classList.add('hidden');
+        this.els.cameraPreviewView.classList.remove('hidden');
+        this.els.cameraVideo.classList.add('hidden');
+        this.els.capturedPreviewImg.classList.remove('hidden');
+        this.els.capturePhotoBtn.classList.add('hidden');
+        this.els.retakePhotoBtn.classList.remove('hidden');
+        this.els.confirmPhotoBtn.classList.remove('hidden');
+    }
+
+    _retakePhoto() {
+        this.capturedBlob = null;
+        if (this.cameraStream) {
+            this.els.cameraVideo.classList.remove('hidden');
+            this.els.capturedPreviewImg.classList.add('hidden');
+            this.els.capturePhotoBtn.classList.remove('hidden');
+            this.els.retakePhotoBtn.classList.add('hidden');
+            this.els.confirmPhotoBtn.classList.add('hidden');
+        } else {
+            this.els.cameraPreviewView.classList.add('hidden');
+            this.els.cameraPermissionView.classList.remove('hidden');
+        }
+    }
+
+    async _submitLeafPhoto() {
+        if (!this.capturedBlob) return;
+        this.setAssistantState('thinking');
+        this.els.confirmPhotoBtn.disabled = true;
+        this.els.confirmPhotoBtn.textContent = 'పరీక్షిస్తున్నాము...';
+
+        let result = null;
+        try {
+            if (navigator.onLine) {
+                const formData = new FormData();
+                formData.append('file', this.capturedBlob, 'leaf.jpg');
+                const res = await fetch('/predict', { method: 'POST', body: formData });
+                if (res.ok) result = await res.json();
+            } else if (window.CropDocOffline) {
+                const file = new File([this.capturedBlob], 'leaf.jpg', { type: 'image/jpeg' });
+                result = await window.CropDocOffline.predict(file);
+            }
+        } catch (err) {
+            if (window.CropDocOffline) {
+                const file = new File([this.capturedBlob], 'leaf.jpg', { type: 'image/jpeg' });
+                result = await window.CropDocOffline.predict(file);
+            }
+        }
+
+        this.els.confirmPhotoBtn.disabled = false;
+        this.els.confirmPhotoBtn.textContent = '✅ నిర్ధారించి పరీక్షించు';
+
+        if (!result || !result.prediction) {
+            this.showNotice('ఫోటో పరీక్ష విఫలమైంది. దయచేసి మళ్ళీ ప్రయత్నించండి.', 'error');
+            return;
+        }
+
+        const pred = result.prediction;
+        this._stopCameraStream();
+        this.els.cameraPreviewView.classList.add('hidden');
+        this.els.cameraResultView.classList.remove('hidden');
+
+        this.els.diagnosisSummaryBox.innerHTML = `
+            <div class="diag-title">${pred.crop} — ${pred.disease}</div>
+            <div class="diag-meta">నిర్ధారణ: <strong>${pred.confidence_percent}%</strong> | తీవ్రత: <strong>${pred.severity}</strong></div>
+            <p class="diag-symptoms">${pred.symptoms || ''}</p>
+        `;
+
+        this.setAssistantState('diagnosis_explanation');
+
+        // Send to Gemini Live if connected, else explain in local Telugu
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'diagnosis_result', prediction: pred }));
+        } else {
+            try {
+                const expRes = await fetch('/api/voice/explain-diagnosis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prediction: pred }),
+                });
+                if (expRes.ok) {
+                    const exp = await expRes.json();
+                    this.appendTranscript('assistant', exp.telugu_text);
+                    this._speakLocalFallback(exp.telugu_text);
+                }
+            } catch {
+                const fallback = `${pred.crop} లో ${pred.disease} (${pred.confidence_percent}%) గుర్తించబడింది.`;
+                this.appendTranscript('assistant', fallback);
+            }
+        }
+    }
+
+    // ─── Waveform Visualizer ───
+    _startWaveformLoop() {
+        const canvas = this.els.waveformCanvas;
+        const ctx = canvas.getContext('2d');
+        let phase = 0;
+
+        const draw = () => {
+            requestAnimationFrame(draw);
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const level = Math.max(this.micLevel, this.assistantLevel);
+            const isSpeaking = this.currentState === 'speaking' || this.currentState === 'diagnosis_explanation';
+            const isListening = this.currentState === 'listening';
+
+            const barCount = 28;
+            const gap = 4;
+            const barW = (w - gap * (barCount - 1)) / barCount;
+            phase += 0.14;
+
+            for (let i = 0; i < barCount; i++) {
+                const norm = Math.sin(phase + i * 0.45) * 0.5 + 0.5;
+                const amp = this.currentState === 'idle'
+                    ? 0.08 + norm * 0.06
+                    : Math.max(0.12, level * (0.4 + norm * 0.8));
+                const barH = Math.max(4, amp * (h - 6));
+                const x = i * (barW + gap);
+                const y = (h - barH) / 2;
+
+                ctx.fillStyle = isSpeaking
+                    ? '#ffd54f'
+                    : isListening
+                        ? '#69f0ae'
+                        : 'rgba(200, 230, 201, 0.45)';
+                ctx.beginPath();
+                ctx.roundRect(x, y, barW, barH, 3);
+                ctx.fill();
+            }
+        };
+        draw();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const app = new RythuMitraApp();
+    app.init();
+});

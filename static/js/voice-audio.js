@@ -1,0 +1,304 @@
+/**
+ * AI Rythu Mitra — Real-Time Voice Audio Engine
+ * - Captures 16kHz 16-bit LE mono PCM from microphone with echoCancellation & VAD.
+ * - Plays streaming 24kHz 16-bit LE mono PCM from Gemini Live with low-latency scheduling.
+ * - Supports barge-in / interruption by clearing the playback queue immediately.
+ */
+
+const WORKLET_CODE = `
+class PcmCaptureProcessor extends AudioWorkletProcessor {
+    process(inputs) {
+        const input = inputs[0];
+        if (input && input[0] && input[0].length > 0) {
+            this.port.postMessage(input[0]);
+        }
+        return true;
+    }
+}
+registerProcessor('pcm-capture-processor', PcmCaptureProcessor);
+`;
+
+export class VoiceAudioEngine {
+    constructor(options = {}) {
+        this.onPcmChunk = options.onPcmChunk || (() => {});
+        this.onSpeechStart = options.onSpeechStart || (() => {});
+        this.onSpeechEnd = options.onSpeechEnd || (() => {});
+        this.onMicLevel = options.onMicLevel || (() => {});
+        this.onAssistantLevel = options.onAssistantLevel || (() => {});
+        this.onBargeIn = options.onBargeIn || (() => {});
+
+        this.micStream = null;
+        this.captureCtx = null;
+        this.playCtx = null;
+        this.analyser = null;
+        this.workletNode = null;
+        this.sourceNode = null;
+
+        this.isMuted = false;
+        this.isCapturing = false;
+
+        // VAD parameters
+        this.speechThreshold = 0.016;
+        this.bargeInThreshold = 0.042;
+        this.hangoverMs = 850;
+        this.isSpeakingUser = false;
+        this.lastSpeechAt = 0;
+
+        // Playback scheduling
+        this.nextPlayTime = 0;
+        this.activeSources = new Set();
+        this.isAssistantPlaying = false;
+        this._levelRaf = null;
+    }
+
+    async requestMicAndStart() {
+        if (this.isCapturing) return true;
+
+        this.micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                channelCount: 1,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+            },
+        });
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.captureCtx = new AudioCtx({ sampleRate: 16000 });
+        if (this.captureCtx.state === 'suspended') {
+            await this.captureCtx.resume();
+        }
+
+        this.sourceNode = this.captureCtx.createMediaStreamSource(this.micStream);
+
+        if (this.captureCtx.audioWorklet) {
+            const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+            const url = URL.createObjectURL(blob);
+            await this.captureCtx.audioWorklet.addModule(url);
+            URL.revokeObjectURL(url);
+
+            this.workletNode = new AudioWorkletNode(this.captureCtx, 'pcm-capture-processor');
+            this.workletNode.port.onmessage = (event) => {
+                this._handleFloatSamples(event.data, this.captureCtx.sampleRate);
+            };
+            this.sourceNode.connect(this.workletNode);
+            // Connect to silent gain to keep graph alive without feedback
+            const zeroGain = this.captureCtx.createGain();
+            zeroGain.gain.value = 0;
+            this.workletNode.connect(zeroGain);
+            zeroGain.connect(this.captureCtx.destination);
+        } else {
+            const processor = this.captureCtx.createScriptProcessor(2048, 1, 1);
+            processor.onaudioprocess = (e) => {
+                this._handleFloatSamples(e.inputBuffer.getChannelData(0), this.captureCtx.sampleRate);
+            };
+            this.sourceNode.connect(processor);
+            const zeroGain = this.captureCtx.createGain();
+            zeroGain.gain.value = 0;
+            processor.connect(zeroGain);
+            zeroGain.connect(this.captureCtx.destination);
+            this.workletNode = processor;
+        }
+
+        this._ensurePlayContext();
+        this.isCapturing = true;
+        this._startAssistantMeter();
+        return true;
+    }
+
+    _ensurePlayContext() {
+        if (!this.playCtx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.playCtx = new AudioCtx({ sampleRate: 24000 });
+            this.analyser = this.playCtx.createAnalyser();
+            this.analyser.fftSize = 256;
+            this.analyser.connect(this.playCtx.destination);
+        }
+        if (this.playCtx.state === 'suspended') {
+            this.playCtx.resume().catch(() => {});
+        }
+    }
+
+    _handleFloatSamples(floatSamples, inputSampleRate) {
+        if (!this.isCapturing) return;
+
+        if (this.isMuted) {
+            this.onMicLevel(0);
+            if (this.isSpeakingUser) {
+                this.isSpeakingUser = false;
+                this.onSpeechEnd();
+            }
+            return;
+        }
+
+        // Compute RMS energy for VAD & waveform
+        let sumSq = 0;
+        for (let i = 0; i < floatSamples.length; i++) {
+            sumSq += floatSamples[i] * floatSamples[i];
+        }
+        const rms = Math.sqrt(sumSq / floatSamples.length);
+        this.onMicLevel(Math.min(1, rms * 6));
+
+        const now = performance.now();
+        const activeThreshold = this.isAssistantPlaying ? this.bargeInThreshold : this.speechThreshold;
+
+        if (rms >= activeThreshold) {
+            this.lastSpeechAt = now;
+            if (!this.isSpeakingUser) {
+                this.isSpeakingUser = true;
+                if (this.isAssistantPlaying) {
+                    this.clearPlaybackQueue();
+                    this.onBargeIn();
+                }
+                this.onSpeechStart();
+            }
+        } else if (this.isSpeakingUser && now - this.lastSpeechAt > this.hangoverMs) {
+            this.isSpeakingUser = false;
+            this.onSpeechEnd();
+        }
+
+        // Downsample to 16kHz if browser ignored requested sampleRate
+        const resampled = inputSampleRate === 16000
+            ? floatSamples
+            : this._downsample(floatSamples, inputSampleRate, 16000);
+
+        const pcm16 = this._floatTo16BitPCM(resampled);
+        this.onPcmChunk(pcm16.buffer);
+    }
+
+    _downsample(buffer, fromRate, toRate) {
+        const ratio = fromRate / toRate;
+        const newLength = Math.round(buffer.length / ratio);
+        const result = new Float32Array(newLength);
+        let offsetResult = 0;
+        let offsetBuffer = 0;
+        while (offsetResult < result.length) {
+            const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+            let accum = 0;
+            let count = 0;
+            for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+                accum += buffer[i];
+                count++;
+            }
+            result[offsetResult] = count > 0 ? accum / count : 0;
+            offsetResult++;
+            offsetBuffer = nextOffsetBuffer;
+        }
+        return result;
+    }
+
+    _floatTo16BitPCM(float32Array) {
+        const out = new Int16Array(float32Array.length);
+        for (let i = 0; i < float32Array.length; i++) {
+            const s = Math.max(-1, Math.min(1, float32Array[i]));
+            out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+    }
+
+    /**
+     * Queue a 24kHz 16-bit LE mono PCM ArrayBuffer for immediate gapless playback.
+     */
+    enqueuePcm24k(arrayBuffer) {
+        this._ensurePlayContext();
+        const int16 = new Int16Array(arrayBuffer);
+        if (int16.length === 0) return;
+
+        const float32 = new Float32Array(int16.length);
+        for (let i = 0; i < int16.length; i++) {
+            float32[i] = int16[i] / 32768;
+        }
+
+        const audioBuffer = this.playCtx.createBuffer(1, float32.length, 24000);
+        audioBuffer.copyToChannel(float32, 0);
+
+        const source = this.playCtx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(this.analyser);
+
+        const now = this.playCtx.currentTime;
+        if (this.nextPlayTime < now) {
+            this.nextPlayTime = now + 0.02;
+        }
+
+        source.start(this.nextPlayTime);
+        this.nextPlayTime += audioBuffer.duration;
+        this.activeSources.add(source);
+        this.isAssistantPlaying = true;
+
+        source.onended = () => {
+            this.activeSources.delete(source);
+            if (this.activeSources.size === 0) {
+                this.isAssistantPlaying = false;
+            }
+        };
+    }
+
+    clearPlaybackQueue() {
+        for (const src of this.activeSources) {
+            try {
+                src.stop();
+            } catch {
+                // ignore
+            }
+        }
+        this.activeSources.clear();
+        this.isAssistantPlaying = false;
+        if (this.playCtx) {
+            this.nextPlayTime = this.playCtx.currentTime;
+        }
+    }
+
+    _startAssistantMeter() {
+        if (this._levelRaf) cancelAnimationFrame(this._levelRaf);
+        const freqData = new Uint8Array(this.analyser ? this.analyser.frequencyBinCount : 128);
+
+        const tick = () => {
+            this._levelRaf = requestAnimationFrame(tick);
+            if (!this.analyser || !this.isAssistantPlaying) {
+                this.onAssistantLevel(0, 0);
+                return;
+            }
+            this.analyser.getByteFrequencyData(freqData);
+            let lowSum = 0;
+            let highSum = 0;
+            const split = Math.floor(freqData.length * 0.35);
+            for (let i = 0; i < freqData.length; i++) {
+                if (i < split) lowSum += freqData[i];
+                else highSum += freqData[i];
+            }
+            const lowAvg = lowSum / Math.max(1, split) / 255;
+            const highAvg = highSum / Math.max(1, freqData.length - split) / 255;
+            this.onAssistantLevel(Math.min(1, lowAvg * 1.45), Math.min(1, highAvg * 1.4));
+        };
+        tick();
+    }
+
+    setMuted(muted) {
+        this.isMuted = Boolean(muted);
+    }
+
+    stop() {
+        this.isCapturing = false;
+        this.isSpeakingUser = false;
+        this.clearPlaybackQueue();
+        if (this._levelRaf) cancelAnimationFrame(this._levelRaf);
+
+        if (this.workletNode) {
+            try { this.workletNode.disconnect(); } catch {}
+            this.workletNode = null;
+        }
+        if (this.sourceNode) {
+            try { this.sourceNode.disconnect(); } catch {}
+            this.sourceNode = null;
+        }
+        if (this.micStream) {
+            this.micStream.getTracks().forEach((t) => t.stop());
+            this.micStream = null;
+        }
+        if (this.captureCtx) {
+            this.captureCtx.close().catch(() => {});
+            this.captureCtx = null;
+        }
+    }
+}

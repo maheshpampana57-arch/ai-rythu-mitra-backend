@@ -8,11 +8,16 @@ import os
 import json
 import io
 import numpy as np
+from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
+
+from voice_ws import init_voice_router, router as voice_router
+
+load_dotenv()
 
 # ──────────────────────────────────────────
 # Configuration
@@ -333,7 +338,15 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
 @app.get("/")
 async def serve_root():
-    """Serve the main index.html."""
+    """Serve the main AI Rythu Mitra live voice assistant."""
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+@app.get("/cropdoc")
+async def serve_cropdoc_legacy():
+    """Serve the original CropDoc standalone page for backward compatibility."""
+    legacy_path = os.path.join(STATIC_DIR, "cropdoc.html")
+    if os.path.exists(legacy_path):
+        return FileResponse(legacy_path)
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 @app.get("/knowledge_base.json")
@@ -351,6 +364,8 @@ async def serve_service_worker():
     )
 
 # Mount static files (CSS, JS, models, manifest, etc.)
+init_voice_router(knowledge_base)
+app.include_router(voice_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ──────────────────────────────────────────
