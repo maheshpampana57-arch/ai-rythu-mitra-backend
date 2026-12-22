@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=3">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=6">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -61,17 +61,25 @@
                 <div class="ctx-meta-row">
                     <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
                     <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
+                    <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
                 </div>
+                <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
                 <p id="ctxUncertaintyNote" class="ctx-warning hidden">
-                    ⚠️ నిర్ధారణ తక్కువగా ఉంది. దయచేసి స్పష్టమైన వెలుతురులో మళ్ళీ ఫోటో తీయండి లేదా వ్యవసాయ అధికారి (AEO) సలహా తీసుకోండి.
+                    ⚠️ ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి.
                 </p>
                 <p id="ctxSymptoms" class="ctx-symptoms"></p>
                 <div class="ctx-tabs">
                     <button class="ctx-tab active" data-tab="organic" type="button">🌱 సేంద్రియ</button>
                     <button class="ctx-tab" data-tab="chemical" type="button">🧪 రసాయన</button>
                     <button class="ctx-tab" data-tab="prevention" type="button">🛡️ నివారణ</button>
+                    <button class="ctx-tab" data-tab="videos" type="button">🎥 వీడియోలు</button>
                 </div>
                 <ul id="ctxTreatmentList" class="ctx-list"></ul>
+                <div id="ctxVideoList" class="ctx-video-list hidden"></div>
+                <div class="ctx-footer-actions">
+                    <button id="saveDiagnosisBtn" class="btn-chip" type="button">💾 నివేదిక సేవ్ చేయి</button>
+                    <button id="openHistoryBtn" class="btn-chip" type="button">🕒 గత చరిత్ర</button>
+                </div>
             </aside>
         </main>
 
@@ -108,6 +116,7 @@
                 <button id="startCallBtn" class="ctrl-btn primary" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
                 <button id="muteBtn" class="ctrl-btn secondary hidden" type="button">🔇 మ్యూట్</button>
                 <button id="cameraBtn" class="ctrl-btn secondary" type="button">📷 ఆకు ఫోటో</button>
+                <button id="historyBtn" class="ctrl-btn secondary" type="button">🕒 చరిత్ర</button>
                 <button id="endCallBtn" class="ctrl-btn danger hidden" type="button">📞 కాల్ ముగించు</button>
             </div>
         </section>
@@ -159,13 +168,24 @@
         </div>
     </div>
 
+    <!-- Farmer Diagnosis History Modal -->
+    <div id="historyModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="రైతు పంట నిర్ధారణ చరిత్ర">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>🕒 నా పంట నిర్ధారణ చరిత్ర</h3>
+                <button id="closeHistoryBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
+            </div>
+            <div id="historyModalList" class="history-modal-list"></div>
+        </div>
+    </div>
+
     <!-- Offline CropDoc Engine -->
     <script src="/static/js/preprocess.js" defer></script>
     <script src="/static/js/storage.js" defer></script>
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=5"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=6"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

@@ -167,6 +167,19 @@ class GeminiLiveProvider(BaseVoiceProvider):
                             properties={},
                         ),
                     ),
+                    types_mod.FunctionDeclaration(
+                        name="get_farmer_diagnosis_history",
+                        description="Retrieve the farmer's past crop disease diagnoses from history (e.g. when farmer asks what disease their tomato or chilli had previously).",
+                        parameters=types_mod.Schema(
+                            type=types_mod.Type.OBJECT,
+                            properties={
+                                "crop": types_mod.Schema(
+                                    type=types_mod.Type.STRING,
+                                    description="Optional crop name filter, e.g. Tomato, Chilli, Pepper.",
+                                ),
+                            },
+                        ),
+                    ),
                 ]
             )
         ]
@@ -320,6 +333,15 @@ class GeminiLiveProvider(BaseVoiceProvider):
                         elif fc.name == "get_crop_detection_result":
                             det_result = self._get_latest_detection()
                             await self.send_tool_response(fc.id, fc.name, det_result)
+                        elif fc.name == "get_farmer_diagnosis_history":
+                            from crop_diagnosis import FarmerHistoryStore
+                            store = FarmerHistoryStore()
+                            items = store.get_history(crop=args.get("crop"), limit=5)
+                            await self.send_tool_response(
+                                fc.id,
+                                fc.name,
+                                {"count": len(items), "history": items},
+                            )
                         else:
                             if args.get("crop_hint"):
                                 self.memory.crop_name = args["crop_hint"]

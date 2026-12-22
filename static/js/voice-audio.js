@@ -7,10 +7,26 @@
 
 const WORKLET_CODE = `
 class PcmCaptureProcessor extends AudioWorkletProcessor {
+    constructor() {
+        super();
+        this._buf = new Float32Array(640); // 40ms at 16kHz
+        this._offset = 0;
+    }
     process(inputs) {
         const input = inputs[0];
         if (input && input[0] && input[0].length > 0) {
-            this.port.postMessage(input[0]);
+            const ch = input[0];
+            let i = 0;
+            while (i < ch.length) {
+                const copy = Math.min(ch.length - i, this._buf.length - this._offset);
+                this._buf.set(ch.subarray(i, i + copy), this._offset);
+                this._offset += copy;
+                i += copy;
+                if (this._offset >= this._buf.length) {
+                    this.port.postMessage(this._buf.slice(0));
+                    this._offset = 0;
+                }
+            }
         }
         return true;
     }
@@ -39,21 +55,23 @@ export class VoiceAudioEngine {
         this.isMuted = false;
         this.isCapturing = false;
 
-        // VAD parameters
-        this.speechThreshold = 0.016;
-        this.bargeInThreshold = 0.042;
-        this.hangoverMs = 850;
+        // VAD & echo-safe barge-in parameters
+        this.speechThreshold = 0.018;
+        this.bargeInThreshold = 0.075;
+        this.bargeInConsecutiveRequired = 3; // ~120ms sustained speech to prevent echo cutoffs
+        this._bargeInFrames = 0;
+        this.hangoverMs = 900;
         this.isSpeakingUser = false;
         this.lastSpeechAt = 0;
 
-        // Playback scheduling & jitter buffer
+        // Playback scheduling & adaptive jitter buffer
         this.nextPlayTime = 0;
         this.activeSources = new Set();
         this.isAssistantPlaying = false;
         this._levelRaf = null;
 
-        this.initialJitterSec = 0.065; // 65ms pre-buffer prevents micro-gap stuttering
-        this.recoveryJitterSec = 0.030;
+        this.initialJitterSec = 0.140; // 140ms pre-buffer absorbs Gemini chunk jitter cleanly
+        this.recoveryJitterSec = 0.060;
         this.currentTurnId = 0;
         this.isTurnActive = false;
 
@@ -162,21 +180,32 @@ export class VoiceAudioEngine {
         this.onMicLevel(Math.min(1, rms * 6));
 
         const now = performance.now();
-        const activeThreshold = this.isAssistantPlaying ? this.bargeInThreshold : this.speechThreshold;
-
-        if (rms >= activeThreshold) {
-            this.lastSpeechAt = now;
-            if (!this.isSpeakingUser) {
-                this.isSpeakingUser = true;
-                if (this.isAssistantPlaying) {
-                    this.clearPlaybackQueue();
+        if (this.isAssistantPlaying) {
+            if (rms >= this.bargeInThreshold) {
+                this._bargeInFrames += 1;
+                if (this._bargeInFrames >= this.bargeInConsecutiveRequired && !this.isSpeakingUser) {
+                    this.lastSpeechAt = now;
+                    this.isSpeakingUser = true;
+                    this._bargeInFrames = 0;
+                    this.clearPlaybackQueue(true);
                     this.onBargeIn();
+                    this.onSpeechStart();
                 }
-                this.onSpeechStart();
+            } else {
+                this._bargeInFrames = 0;
             }
-        } else if (this.isSpeakingUser && now - this.lastSpeechAt > this.hangoverMs) {
-            this.isSpeakingUser = false;
-            this.onSpeechEnd();
+        } else {
+            this._bargeInFrames = 0;
+            if (rms >= this.speechThreshold) {
+                this.lastSpeechAt = now;
+                if (!this.isSpeakingUser) {
+                    this.isSpeakingUser = true;
+                    this.onSpeechStart();
+                }
+            } else if (this.isSpeakingUser && now - this.lastSpeechAt > this.hangoverMs) {
+                this.isSpeakingUser = false;
+                this.onSpeechEnd();
+            }
         }
 
         // Downsample to 16kHz if browser ignored requested sampleRate

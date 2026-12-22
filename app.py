@@ -9,12 +9,15 @@ import json
 import io
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
+from pydantic import BaseModel
+from typing import Any, Dict, List, Optional
 
+from crop_diagnosis import CropDiagnosisEngine, FarmerHistoryStore, ReferenceVideoService
 from voice_ws import init_voice_router, router as voice_router
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
@@ -47,6 +50,10 @@ with open(KB_PATH, "r") as f:
 
 CLASS_NAMES = knowledge_base["classes"]
 DISEASE_INFO = knowledge_base["diseases"]
+
+diagnosis_engine = CropDiagnosisEngine(knowledge_base)
+history_store = FarmerHistoryStore()
+video_service = ReferenceVideoService(history_store)
 
 # ──────────────────────────────────────────
 # Load TensorFlow Model (lazy, once at startup)
@@ -241,95 +248,189 @@ def color_to_scores(colors: dict) -> np.ndarray:
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)):
+async def predict(
+    file: UploadFile = File(...),
+    farmer_id: str = Form("default_farmer"),
+    crop_hint: str = Form(""),
+    online_verify: bool = Form(True),
+):
     """
     Predict crop disease from uploaded leaf image.
-    Uses trained model if available, otherwise falls back to color-analysis prototype.
+    1. Validates image quality & leaf presence (never invents diseases for non-leaf/blurry images).
+    2. Computes SHA-256 hash for history/duplicate tracking (never used as classifier).
+    3. Runs online Gemini vision verification (if enabled & configured) or local Keras/calibrated color-texture analysis.
+    4. Compares against farmer's previous scan of the same crop.
     """
-    # Validate file type
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image (JPEG, PNG, etc.)")
 
-    # Read and validate file size
     image_bytes = await file.read()
     if len(image_bytes) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB")
 
-    # Try real model first
+    image_hash = diagnosis_engine.compute_image_hash(image_bytes)
+    quality = diagnosis_engine.assess_image_quality(image_bytes)
+
+    if not quality["ok"]:
+        return JSONResponse(
+            content={
+                "success": True,
+                "image_hash": image_hash,
+                "image_quality": quality,
+                "prediction": {
+                    "class_name": quality["status"],
+                    "disease": "Unclear / Non-Leaf Image",
+                    "crop": "Unknown",
+                    "confidence": 0.0,
+                    "confidence_percent": 0.0,
+                    "severity": "Unknown",
+                    "is_healthy": False,
+                    "diagnosis_state": quality["status"],
+                    "uncertain": True,
+                    "uncertainty_message_te": quality["reason_te"],
+                    "symptoms": quality["reason_te"],
+                    "treatment": {},
+                    "prevention": "",
+                    "fertilizer": "",
+                    "risk_level": "Unknown",
+                },
+                "top_predictions": [],
+                "comparison": {"has_previous": False, "trend": "none", "summary_te": ""},
+            }
+        )
+
     current_model = load_model()
 
     try:
-        if current_model is not None:
-            # ── Real model prediction (8 classes) ──
-            input_tensor = preprocess_image(image_bytes)
-            predictions = current_model.predict(input_tensor, verbose=0)
-            model_probs = predictions[0]  # 8-class probabilities
+        result = None
+        if online_verify:
+            result = diagnosis_engine.analyze_online_gemini(image_bytes, crop_hint=crop_hint)
 
-            # Map 8-class output to 38-class knowledge base
-            predicted_model_idx = int(np.argmax(model_probs))
-            kb_class_name = MODEL_TO_KB_MAP[predicted_model_idx]
+        if result is None:
+            result = diagnosis_engine.analyze_offline_local(
+                image_bytes,
+                keras_model=current_model,
+                preprocess_fn=preprocess_image,
+                model_to_kb_map=MODEL_TO_KB_MAP,
+            )
 
-            # Build sparse 38-class probability array
-            probs = np.full(len(CLASS_NAMES), 0.0001)
-            for model_idx, kb_name in MODEL_TO_KB_MAP.items():
-                if kb_name in CLASS_NAMES:
-                    kb_idx = CLASS_NAMES.index(kb_name)
-                    probs[kb_idx] = float(model_probs[model_idx])
+        comparison = history_store.compare_with_previous(
+            farmer_id=farmer_id,
+            crop=result.get("crop", "Unknown"),
+            new_disease=result.get("disease", "Unknown"),
+            new_severity=result.get("severity", "Moderate"),
+            is_healthy=result.get("is_healthy", False),
+        )
 
-            mode = "online"
-        else:
-            # ── Prototype: color-analysis prediction ──
-            colors = analyze_image_colors(image_bytes)
-            probs = color_to_scores(colors)
-            mode = "online"  # still say online since it's server-side
-
-        predicted_idx = int(np.argmax(probs))
-        confidence = float(probs[predicted_idx])
-
-        class_name = CLASS_NAMES[predicted_idx]
-        info = DISEASE_INFO.get(class_name, {})
-
-        is_healthy = info.get("is_healthy", False)
-        severity = "None" if is_healthy else get_severity(confidence)
-
-        # Build response
         response = {
             "success": True,
+            "mode": result.get("mode", "online"),
+            "engine": result.get("engine"),
+            "image_hash": image_hash,
+            "image_quality": quality,
+            "comparison": comparison,
             "prediction": {
-                "class_name": class_name,
-                "disease": info.get("disease", "Unknown"),
-                "crop": info.get("crop", "Unknown"),
-                "confidence": round(confidence, 4),
-                "confidence_percent": round(confidence * 100, 2),
-                "severity": severity,
-                "is_healthy": is_healthy,
-                "scientific_name": info.get("scientific_name"),
-                "symptoms": info.get("symptoms", ""),
-                "treatment": info.get("treatment", {}),
-                "prevention": info.get("prevention", ""),
-                "fertilizer": info.get("fertilizer", ""),
-                "risk_level": info.get("risk_level", "Unknown")
+                "class_name": result["class_name"],
+                "disease": result["disease"],
+                "crop": result["crop"],
+                "confidence": result["confidence"],
+                "confidence_percent": result["confidence_percent"],
+                "severity": result["severity"],
+                "is_healthy": result["is_healthy"],
+                "diagnosis_state": result["diagnosis_state"],
+                "uncertain": result["uncertain"],
+                "uncertainty_message_te": result["uncertainty_message_te"],
+                "scientific_name": result.get("scientific_name"),
+                "symptoms": result.get("symptoms", ""),
+                "explanation_te": result.get("explanation_te", ""),
+                "treatment": result.get("treatment", {}),
+                "prevention": result.get("prevention", ""),
+                "fertilizer": result.get("fertilizer", ""),
+                "risk_level": result.get("risk_level", "Unknown"),
+                "comparison": comparison,
             },
-            "top_predictions": []
+            "top_predictions": result.get("top_predictions", []),
         }
-
-        # Top-3 predictions
-        top_indices = np.argsort(probs)[::-1][:3]
-        for idx in top_indices:
-            top_class = CLASS_NAMES[int(idx)]
-            top_info = DISEASE_INFO.get(top_class, {})
-            response["top_predictions"].append({
-                "class_name": top_class,
-                "disease": top_info.get("disease", "Unknown"),
-                "crop": top_info.get("crop", "Unknown"),
-                "confidence": round(float(probs[int(idx)]), 4),
-                "confidence_percent": round(float(probs[int(idx)]) * 100, 2)
-            })
-
         return JSONResponse(content=response)
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
+
+
+class SaveDiagnosisRequest(BaseModel):
+    farmer_id: str = "default_farmer"
+    image_hash: str = ""
+    image_ref: str = ""
+    prediction: Dict[str, Any]
+    mode: str = "online"
+
+
+class SyncHistoryRequest(BaseModel):
+    farmer_id: str = "default_farmer"
+    records: List[Dict[str, Any]] = []
+
+
+class TreatmentChoiceRequest(BaseModel):
+    record_id: int
+    selected_treatment: str
+    follow_up_notes: str = ""
+
+
+@app.post("/api/diagnosis/save")
+async def save_diagnosis(payload: SaveDiagnosisRequest):
+    rec_id = history_store.save_diagnosis(
+        farmer_id=payload.farmer_id,
+        image_hash=payload.image_hash,
+        prediction=payload.prediction,
+        image_ref=payload.image_ref,
+        mode=payload.mode,
+    )
+    return {"success": True, "id": rec_id}
+
+
+@app.get("/api/diagnosis/history")
+async def get_diagnosis_history(
+    farmer_id: str = Query("default_farmer"),
+    crop: Optional[str] = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+):
+    items = history_store.get_history(farmer_id=farmer_id, crop=crop, limit=limit)
+    return {"farmer_id": farmer_id, "count": len(items), "history": items}
+
+
+@app.post("/api/diagnosis/sync")
+async def sync_offline_history(payload: SyncHistoryRequest):
+    saved_ids = []
+    for rec in payload.records:
+        pred = rec.get("prediction") or rec
+        rec_id = history_store.save_diagnosis(
+            farmer_id=payload.farmer_id,
+            image_hash=rec.get("image_hash", ""),
+            prediction=pred,
+            image_ref=rec.get("image_ref", "offline_sync"),
+            mode="offline_synced",
+        )
+        saved_ids.append(rec_id)
+    return {"success": True, "synced_count": len(saved_ids), "ids": saved_ids}
+
+
+@app.post("/api/diagnosis/treatment-choice")
+async def update_treatment_choice(payload: TreatmentChoiceRequest):
+    ok = history_store.update_treatment_choice(
+        record_id=payload.record_id,
+        selected_treatment=payload.selected_treatment,
+        follow_up_notes=payload.follow_up_notes,
+    )
+    return {"success": ok}
+
+
+@app.get("/api/diagnosis/videos")
+async def get_reference_videos(
+    crop: str = Query(...),
+    disease: str = Query(...),
+    online: bool = Query(True),
+):
+    return video_service.get_videos_for_diagnosis(crop=crop, disease=disease, online=online, limit=3)
 
 # ──────────────────────────────────────────
 # Serve Static Files & SPA Fallback

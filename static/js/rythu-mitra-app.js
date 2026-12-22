@@ -3,8 +3,8 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=5';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=5';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=6';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=6';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -186,9 +186,18 @@ class RythuMitraApp {
             ctxCropDisease: $('ctxCropDisease'),
             ctxConfidenceBadge: $('ctxConfidenceBadge'),
             ctxSeverityBadge: $('ctxSeverityBadge'),
+            ctxModeBadge: $('ctxModeBadge'),
+            ctxComparisonNote: $('ctxComparisonNote'),
             ctxUncertaintyNote: $('ctxUncertaintyNote'),
             ctxSymptoms: $('ctxSymptoms'),
             ctxTreatmentList: $('ctxTreatmentList'),
+            ctxVideoList: $('ctxVideoList'),
+            saveDiagnosisBtn: $('saveDiagnosisBtn'),
+            openHistoryBtn: $('openHistoryBtn'),
+            historyBtn: $('historyBtn'),
+            historyModal: $('historyModal'),
+            closeHistoryBtn: $('closeHistoryBtn'),
+            historyModalList: $('historyModalList'),
         };
     }
 
@@ -231,6 +240,12 @@ class RythuMitraApp {
         this.els.closeCtxPanelBtn.addEventListener('click', () =>
             this.els.visualContextPanel.classList.add('hidden')
         );
+        this.els.saveDiagnosisBtn.addEventListener('click', () => this._saveCurrentDiagnosis());
+        this.els.openHistoryBtn.addEventListener('click', () => this._openHistoryModal());
+        this.els.historyBtn.addEventListener('click', () => this._openHistoryModal());
+        this.els.closeHistoryBtn.addEventListener('click', () =>
+            this.els.historyModal.classList.add('hidden')
+        );
         document.querySelectorAll('.ctx-tab').forEach((btn) => {
             btn.addEventListener('click', () => this._switchTreatmentTab(btn.dataset.tab));
         });
@@ -267,7 +282,8 @@ class RythuMitraApp {
             }
             this.setAssistantState('idle');
         } else {
-            this.showNotice('ఇంటర్నెట్ మళ్ళీ వచ్చింది! లైవ్ వాయిస్ కనెక్ట్ చేసుకోవచ్చు.', 'success');
+            this.showNotice('ఇంటర్నెట్ మళ్ళీ వచ్చింది! ఆఫ్‌లైన్ నివేదికలు సింక్ చేస్తున్నాము...', 'success');
+            this._syncOfflineHistory();
             this._checkVoiceStatus();
             if (this.isCallActive) {
                 this._connectWebSocket();
@@ -700,6 +716,8 @@ class RythuMitraApp {
         }
 
         const pred = result.prediction;
+        this._latestImageHash = result.image_hash || '';
+        this._latestDiagMode = result.mode || (navigator.onLine ? 'online' : 'offline');
         this.sessionMemory.latest_diagnosis = pred;
         if (pred.crop && pred.crop !== 'Unknown') this.sessionMemory.crop_name = pred.crop;
         if (pred.disease) this.sessionMemory.current_problem = pred.disease;
@@ -713,7 +731,7 @@ class RythuMitraApp {
             <p class="diag-symptoms">${pred.symptoms || ''}</p>
         `;
 
-        this._showVisualContext(pred);
+        this._showVisualContext(pred, this._latestDiagMode);
         this.setAssistantState('diagnosis_explanation');
         this.avatar?.setEmotion(pred.is_healthy ? 'happiness' : 'confidence');
         this.avatar?.setGesture(pred.is_healthy ? 'encouragement' : 'explaining', 0.78);
@@ -745,22 +763,38 @@ class RythuMitraApp {
         this.avatar.applyConversationalTurn(text, this.currentState);
     }
 
-    _showVisualContext(pred) {
+    _showVisualContext(pred, mode = 'online') {
         if (!pred || !this.els.visualContextPanel) return;
         this._activePrediction = pred;
         this.els.ctxCropDisease.textContent = `${pred.crop || 'పంట'} — ${pred.disease || 'నిర్ధారణ'}`;
         this.els.ctxConfidenceBadge.textContent = `నిర్ధారణ: ${pred.confidence_percent ?? 0}%`;
         this.els.ctxSeverityBadge.textContent = `తీవ్రత: ${pred.severity || '-'}`;
+        if (this.els.ctxModeBadge) {
+            this.els.ctxModeBadge.textContent = mode === 'offline' ? 'OFFLINE MODE' : 'ONLINE MODE';
+        }
         this.els.ctxSymptoms.textContent = pred.symptoms || '';
 
-        const lowConf = Number(pred.confidence_percent ?? 0) < 55;
+        const comp = pred.comparison;
+        if (this.els.ctxComparisonNote) {
+            if (comp && comp.has_previous && comp.summary_te) {
+                this.els.ctxComparisonNote.textContent = `📊 గత పరీక్షతో పోలిక: ${comp.summary_te}`;
+                this.els.ctxComparisonNote.classList.remove('hidden');
+            } else {
+                this.els.ctxComparisonNote.classList.add('hidden');
+            }
+        }
+
+        const lowConf = Boolean(pred.uncertain) || Number(pred.confidence_percent ?? 0) < 55;
+        if (pred.uncertainty_message_te) {
+            this.els.ctxUncertaintyNote.textContent = `⚠️ ${pred.uncertainty_message_te}`;
+        }
         this.els.ctxUncertaintyNote.classList.toggle('hidden', !lowConf);
 
         this.els.visualContextPanel.classList.remove('hidden');
         this._switchTreatmentTab('organic');
     }
 
-    _switchTreatmentTab(tab) {
+    async _switchTreatmentTab(tab) {
         const pred = this._activePrediction;
         if (!pred) return;
         document.querySelectorAll('.ctx-tab').forEach((btn) => {
@@ -768,6 +802,16 @@ class RythuMitraApp {
         });
 
         const listEl = this.els.ctxTreatmentList;
+        const videoEl = this.els.ctxVideoList;
+        if (tab === 'videos') {
+            listEl.classList.add('hidden');
+            videoEl.classList.remove('hidden');
+            await this._loadReferenceVideos(pred.crop, pred.disease);
+            return;
+        }
+
+        videoEl.classList.add('hidden');
+        listEl.classList.remove('hidden');
         listEl.innerHTML = '';
         const treatment = pred.treatment || {};
         let items = [];
@@ -775,6 +819,7 @@ class RythuMitraApp {
             items = Array.isArray(treatment.organic) ? treatment.organic : [];
         } else if (tab === 'chemical') {
             items = Array.isArray(treatment.chemical) ? treatment.chemical : [];
+            items.push('దయచేసి నమోదైన ఉత్పత్తి లేబుల్‌పై ఉన్న మోతాదు మరియు నిరీక్షణ కాలాన్ని (waiting period) తనిఖీ చేసి వాడండి.');
         } else {
             if (pred.prevention) items.push(pred.prevention);
             if (pred.fertilizer) items.push(`ఎరువుల సూచన: ${pred.fertilizer}`);
@@ -791,6 +836,140 @@ class RythuMitraApp {
             const li = document.createElement('li');
             li.textContent = item;
             listEl.appendChild(li);
+        }
+    }
+
+    async _loadReferenceVideos(crop, disease) {
+        const videoEl = this.els.ctxVideoList;
+        videoEl.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted)">🎥 వీడియోలు వెతుకుతున్నాము...</div>';
+        try {
+            const res = await fetch(
+                `/api/diagnosis/videos?crop=${encodeURIComponent(crop || '')}&disease=${encodeURIComponent(disease || '')}&online=${navigator.onLine}`
+            );
+            const data = await res.json();
+            videoEl.innerHTML = '';
+            if (data.note_te) {
+                const note = document.createElement('div');
+                note.style.cssText = 'font-size:0.75rem;color:#ffe082;';
+                note.textContent = data.note_te;
+                videoEl.appendChild(note);
+            }
+            for (const v of data.videos || []) {
+                const a = document.createElement('a');
+                a.className = 'video-card';
+                a.href = v.url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.innerHTML = `
+                    <img src="${v.thumbnail}" alt="Video thumbnail">
+                    <div class="video-card-info">
+                        <span class="video-card-title"></span>
+                        <span>${v.channel} • ${v.language}</span>
+                    </div>
+                `;
+                a.querySelector('.video-card-title').textContent = v.title;
+                videoEl.appendChild(a);
+            }
+            if ((data.videos || []).length === 0 && !data.note_te) {
+                videoEl.textContent = 'సంబంధిత వీడియోలు అందుబాటులో లేవు.';
+            }
+        } catch {
+            videoEl.textContent = 'వీడియోలు లోడ్ కాలేదు. ఇంటర్నెట్ కనెక్షన్ పరిశీలించండి.';
+        }
+    }
+
+    async _saveCurrentDiagnosis() {
+        const pred = this._activePrediction;
+        if (!pred) return;
+        const record = {
+            farmer_id: 'default_farmer',
+            image_hash: this._latestImageHash || '',
+            prediction: pred,
+            mode: this._latestDiagMode || (navigator.onLine ? 'online' : 'offline'),
+            saved_at: new Date().toISOString(),
+        };
+
+        if (navigator.onLine) {
+            try {
+                const res = await fetch('/api/diagnosis/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(record),
+                });
+                if (res.ok) {
+                    this.showNotice('నిర్ధారణ నివేదిక సురక్షితంగా సేవ్ చేయబడింది!', 'success');
+                    return;
+                }
+            } catch { /* fall through to offline queue */ }
+        }
+
+        const queue = JSON.parse(localStorage.getItem('rythu_offline_diag_queue') || '[]');
+        queue.push(record);
+        localStorage.setItem('rythu_offline_diag_queue', JSON.stringify(queue));
+        this.showNotice('ఆఫ్‌లైన్ మోడ్: నివేదిక లోకల్‌గా సేవ్ చేయబడింది. ఇంటర్నెట్ వచ్చినప్పుడు సింక్ అవుతుంది.', 'warning');
+    }
+
+    async _syncOfflineHistory() {
+        const raw = localStorage.getItem('rythu_offline_diag_queue');
+        if (!raw) return;
+        try {
+            const records = JSON.parse(raw);
+            if (!Array.isArray(records) || records.length === 0) return;
+            const res = await fetch('/api/diagnosis/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ farmer_id: 'default_farmer', records }),
+            });
+            if (res.ok) {
+                localStorage.removeItem('rythu_offline_diag_queue');
+                this.showNotice(`${records.length} ఆఫ్‌లైన్ నివేదికలు సింక్ చేయబడ్డాయి!`, 'success');
+            }
+        } catch { /* keep queue intact */ }
+    }
+
+    async _openHistoryModal() {
+        this.els.historyModal.classList.remove('hidden');
+        const listEl = this.els.historyModalList;
+        listEl.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted)">చరిత్ర లోడ్ అవుతోంది...</div>';
+
+        const offlineQueue = JSON.parse(localStorage.getItem('rythu_offline_diag_queue') || '[]');
+        let items = [];
+        if (navigator.onLine) {
+            try {
+                const res = await fetch('/api/diagnosis/history?farmer_id=default_farmer&limit=15');
+                if (res.ok) {
+                    const data = await res.json();
+                    items = data.history || [];
+                }
+            } catch { /* ignore */ }
+        }
+
+        listEl.innerHTML = '';
+        for (const q of offlineQueue) {
+            const p = q.prediction || q;
+            items.unshift({
+                crop: p.crop,
+                disease: p.disease,
+                confidence_percent: p.confidence_percent,
+                severity: p.severity,
+                created_at: q.saved_at,
+                mode: 'offline_pending_sync',
+            });
+        }
+
+        if (items.length === 0) {
+            listEl.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted)">ఇంకా సేవ్ చేసిన నిర్ధారణలు లేవు.</div>';
+            return;
+        }
+        for (const item of items) {
+            const div = document.createElement('div');
+            div.className = 'history-item';
+            const dateStr = item.created_at ? new Date(item.created_at).toLocaleString('te-IN') : '';
+            div.innerHTML = `
+                <div><strong>${item.crop} — ${item.disease}</strong> (${item.confidence_percent ?? 0}%)</div>
+                <div style="font-size:0.75rem;color:var(--text-muted)">తీవ్రత: ${item.severity || '-'} • ${dateStr} • ${item.mode || ''}</div>
+            `;
+            listEl.appendChild(div);
         }
     }
 
