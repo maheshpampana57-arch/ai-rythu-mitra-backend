@@ -46,11 +46,31 @@ export class VoiceAudioEngine {
         this.isSpeakingUser = false;
         this.lastSpeechAt = 0;
 
-        // Playback scheduling
+        // Playback scheduling & jitter buffer
         this.nextPlayTime = 0;
         this.activeSources = new Set();
         this.isAssistantPlaying = false;
         this._levelRaf = null;
+
+        this.initialJitterSec = 0.065; // 65ms pre-buffer prevents micro-gap stuttering
+        this.recoveryJitterSec = 0.030;
+        this.currentTurnId = 0;
+        this.isTurnActive = false;
+
+        // Audio stability telemetry
+        this.metrics = {
+            chunksReceived: 0,
+            chunksPlayed: 0,
+            underrunCount: 0,
+            droppedStaleChunks: 0,
+            interruptionCount: 0,
+            wsReconnectCount: 0,
+            lastChunkIntervalMs: 0,
+            lastUserSpeechEndAt: 0,
+            lastResponseLatencyMs: 0,
+            bufferDepthMs: 0,
+        };
+        this._lastChunkAt = 0;
     }
 
     async requestMicAndStart() {
@@ -198,12 +218,49 @@ export class VoiceAudioEngine {
         return out;
     }
 
+    beginTurn(turnId) {
+        if (typeof turnId === 'number' && turnId > this.currentTurnId) {
+            this.currentTurnId = turnId;
+        }
+        this.isTurnActive = true;
+    }
+
+    markUserSpeechEnd() {
+        this.metrics.lastUserSpeechEndAt = performance.now();
+    }
+
+    recordReconnect() {
+        this.metrics.wsReconnectCount += 1;
+    }
+
+    getMetrics() {
+        const depth = this.playCtx && this.nextPlayTime > this.playCtx.currentTime
+            ? Math.round((this.nextPlayTime - this.playCtx.currentTime) * 1000)
+            : 0;
+        return { ...this.metrics, bufferDepthMs: depth, currentTurnId: this.currentTurnId };
+    }
+
     /**
-     * Queue a 24kHz 16-bit LE mono PCM ArrayBuffer for immediate gapless playback.
+     * Queue a 24kHz 16-bit LE mono PCM ArrayBuffer with jitter-buffered gapless scheduling.
      */
-    enqueuePcm24k(arrayBuffer) {
+    enqueuePcm24k(arrayBuffer, turnId = null) {
+        if (!arrayBuffer || arrayBuffer.byteLength < 2) return;
+        if (turnId !== null && turnId < this.currentTurnId) {
+            this.metrics.droppedStaleChunks += 1;
+            return;
+        }
+
+        const nowPerf = performance.now();
+        if (this._lastChunkAt > 0) {
+            this.metrics.lastChunkIntervalMs = Math.round(nowPerf - this._lastChunkAt);
+        }
+        this._lastChunkAt = nowPerf;
+        this.metrics.chunksReceived += 1;
+
         this._ensurePlayContext();
-        const int16 = new Int16Array(arrayBuffer);
+        // Ensure even byte alignment for Int16Array decoding
+        const usableBytes = arrayBuffer.byteLength - (arrayBuffer.byteLength % 2);
+        const int16 = new Int16Array(arrayBuffer, 0, usableBytes / 2);
         if (int16.length === 0) return;
 
         const float32 = new Float32Array(int16.length);
@@ -219,25 +276,39 @@ export class VoiceAudioEngine {
         source.connect(this.analyser);
 
         const now = this.playCtx.currentTime;
-        if (this.nextPlayTime < now) {
-            this.nextPlayTime = now + 0.02;
+        if (this.nextPlayTime === 0 || !this.isAssistantPlaying) {
+            this.nextPlayTime = now + this.initialJitterSec;
+            if (this.metrics.lastUserSpeechEndAt > 0) {
+                this.metrics.lastResponseLatencyMs = Math.round(nowPerf - this.metrics.lastUserSpeechEndAt);
+                this.metrics.lastUserSpeechEndAt = 0;
+            }
+        } else if (this.nextPlayTime < now) {
+            this.metrics.underrunCount += 1;
+            this.nextPlayTime = now + this.recoveryJitterSec;
         }
 
         source.start(this.nextPlayTime);
         this.nextPlayTime += audioBuffer.duration;
         this.activeSources.add(source);
         this.isAssistantPlaying = true;
+        this.metrics.chunksPlayed += 1;
 
         source.onended = () => {
             this.activeSources.delete(source);
             if (this.activeSources.size === 0) {
                 this.isAssistantPlaying = false;
+                this.nextPlayTime = 0;
                 this.onPlaybackEnded();
             }
         };
     }
 
-    clearPlaybackQueue() {
+    clearPlaybackQueue(advanceTurn = true) {
+        if (advanceTurn) {
+            this.currentTurnId += 1;
+            this.isTurnActive = false;
+            this.metrics.interruptionCount += 1;
+        }
         for (const src of this.activeSources) {
             try {
                 src.stop();
@@ -247,9 +318,7 @@ export class VoiceAudioEngine {
         }
         this.activeSources.clear();
         this.isAssistantPlaying = false;
-        if (this.playCtx) {
-            this.nextPlayTime = this.playCtx.currentTime;
-        }
+        this.nextPlayTime = 0;
     }
 
     _startAssistantMeter() {

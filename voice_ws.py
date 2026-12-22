@@ -133,6 +133,7 @@ async def voice_websocket(websocket: WebSocket):
     })
 
     stop_event = asyncio.Event()
+    turn_state = {"turn_id": 0, "seq": 0, "active": False}
 
     async def upstream_receiver():
         try:
@@ -140,7 +141,31 @@ async def voice_websocket(websocket: WebSocket):
                 if stop_event.is_set():
                     break
                 if event.type == "audio" and event.audio_bytes:
+                    if not turn_state["active"]:
+                        turn_state["turn_id"] += 1
+                        turn_state["seq"] = 0
+                        turn_state["active"] = True
+                        await websocket.send_json({
+                            "type": "turn_start",
+                            "turn_id": turn_state["turn_id"],
+                        })
+                    turn_state["seq"] += 1
                     await websocket.send_bytes(event.audio_bytes)
+                elif event.type == "turn_complete":
+                    turn_state["active"] = False
+                    await websocket.send_json({
+                        "type": "turn_complete",
+                        "turn_id": turn_state["turn_id"],
+                        "total_chunks": turn_state["seq"],
+                    })
+                elif event.type == "interrupted":
+                    turn_state["active"] = False
+                    turn_state["turn_id"] += 1
+                    turn_state["seq"] = 0
+                    await websocket.send_json({
+                        "type": "interrupted",
+                        "turn_id": turn_state["turn_id"],
+                    })
                 elif event.type == "tool_call":
                     name = event.data.get("name")
                     if name == "open_crop_camera":

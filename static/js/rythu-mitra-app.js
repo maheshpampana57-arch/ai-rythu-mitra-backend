@@ -3,8 +3,8 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=4';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=4';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=5';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=5';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -71,9 +71,11 @@ class RythuMitraApp {
         // Expose diagnostics for testing
         window.RythuMitraDebug = {
             getAvatarDiagnostics: () => this.avatar?.getDiagnostics(),
+            getAudioMetrics: () => this.audio?.getMetrics(),
             setState: (s) => this.setAssistantState(s),
-            setExpression: (e) => this.avatar?.setExpression(e),
-            setGesture: (g) => this.avatar?.setGesture(g),
+            setEmotion: (e) => this.avatar?.setEmotion(e),
+            setGesture: (g, i) => this.avatar?.setGesture(g, i),
+            applyConversationalTurn: (t, s) => this.avatar?.applyConversationalTurn(t, s),
             enqueueSpeechText: (t) => this.avatar?.enqueueSpeechText(t),
             showDiagnosisCard: (p) => this._showVisualContext(p),
             getState: () => this.currentState,
@@ -93,6 +95,7 @@ class RythuMitraApp {
             },
             onSpeechEnd: () => {
                 if (this.isCallActive && this.currentState === 'listening') {
+                    this.audio?.markUserSpeechEnd();
                     this.setAssistantState('thinking');
                     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
                         this.ws.send(JSON.stringify({ type: 'audio_stream_end' }));
@@ -369,7 +372,7 @@ class RythuMitraApp {
                 if (this.currentState !== 'speaking' && this.currentState !== 'diagnosis_explanation') {
                     this.setAssistantState('speaking');
                 }
-                this.audio.enqueuePcm24k(event.data);
+                this.audio.enqueuePcm24k(event.data, this.activeTurnId ?? null);
                 return;
             }
 
@@ -387,6 +390,9 @@ class RythuMitraApp {
                 }
                 this.setAssistantState('listening');
                 this.showNotice('రైతు మిత్ర లైవ్ సంభాషణ ప్రారంభమైంది. తెలుగులో మాట్లాడండి!', 'success');
+            } else if (data.type === 'turn_start') {
+                this.activeTurnId = data.turn_id;
+                this.audio?.beginTurn(data.turn_id);
             } else if (data.type === 'provider_unavailable') {
                 this._updateNetworkBadge();
                 this.setAssistantState('idle');
@@ -394,10 +400,10 @@ class RythuMitraApp {
                 this.appendTranscript('assistant', data.message_te || data.reason);
             } else if (data.type === 'input_transcript' && data.text) {
                 this.appendTranscript('farmer', data.text, true);
+                this.avatar?.setFarmerContext(data.text);
             } else if (data.type === 'output_transcript' && data.text) {
                 this.appendTranscript('assistant', data.text, true);
-                this.avatar?.enqueueSpeechText(data.text);
-                this._applyContextualExpressionAndGesture(data.text);
+                this.avatar?.applyConversationalTurn(data.text, this.currentState);
             } else if (data.type === 'turn_complete') {
                 if (this.audio?.isAssistantPlaying) {
                     this.pendingTurnComplete = true;
@@ -405,8 +411,9 @@ class RythuMitraApp {
                     this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
                 }
             } else if (data.type === 'interrupted') {
+                this.activeTurnId = data.turn_id ?? (this.activeTurnId || 0) + 1;
                 this.pendingTurnComplete = false;
-                this.audio.clearPlaybackQueue();
+                this.audio.clearPlaybackQueue(true);
                 this.setAssistantState('interrupted');
                 setTimeout(() => {
                     if (this.isCallActive && this.currentState === 'interrupted') {
@@ -432,6 +439,7 @@ class RythuMitraApp {
             if (this.isCallActive && navigator.onLine && this.providerStatus.ready) {
                 if (this.reconnectAttempts < this.maxReconnectAttempts) {
                     this.reconnectAttempts++;
+                    this.audio?.recordReconnect();
                     const delay = Math.min(5000, 1000 * this.reconnectAttempts);
                     setTimeout(() => {
                         if (this.isCallActive) this._connectWebSocket();
@@ -707,8 +715,8 @@ class RythuMitraApp {
 
         this._showVisualContext(pred);
         this.setAssistantState('diagnosis_explanation');
-        this.avatar?.setExpression(pred.is_healthy ? 'happy' : 'reassuring');
-        this.avatar?.setGesture(pred.is_healthy ? 'open_palm' : 'recommendation');
+        this.avatar?.setEmotion(pred.is_healthy ? 'happiness' : 'confidence');
+        this.avatar?.setGesture(pred.is_healthy ? 'encouragement' : 'explaining', 0.78);
 
         // Send to Gemini Live if connected, else explain in local Telugu
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -734,32 +742,7 @@ class RythuMitraApp {
 
     _applyContextualExpressionAndGesture(text) {
         if (!text || !this.avatar) return;
-        const t = text.toLowerCase();
-        if (t.includes('నమస్కారం') || t.includes('స్వాగతం')) {
-            this.avatar.setExpression('greeting');
-            this.avatar.setGesture('greeting');
-        } else if (t.includes('కంగారు') || t.includes('భయపడకండి') || t.includes('పరిష్కారం')) {
-            this.avatar.setExpression('reassuring');
-            this.avatar.setGesture('reassuring');
-        } else if (t.includes('ఆరోగ్యంగా') || t.includes('శుభవార్త')) {
-            this.avatar.setExpression('happy');
-            this.avatar.setGesture('open_palm');
-        } else if (t.includes('మచ్చలు') || t.includes('తెగులు') || t.includes('వ్యాధి') || t.includes('సమస్య')) {
-            this.avatar.setExpression('concerned');
-            this.avatar.setGesture('explaining');
-        } else if (t.includes('సేంద్రియ') || t.includes('పిచికారీ') || t.includes('మందు') || t.includes('నివారణ')) {
-            this.avatar.setExpression('confident');
-            this.avatar.setGesture('recommendation');
-        } else if (t.includes('హెచ్చరిక') || t.includes('జాగ్రత్త')) {
-            this.avatar.setExpression('concerned');
-            this.avatar.setGesture('warning');
-        } else if (t.includes('ధన్యవాదాలు') || t.includes('మళ్ళీ కలుద్దాం')) {
-            this.avatar.setExpression('greeting');
-            this.avatar.setGesture('goodbye');
-        } else {
-            this.avatar.setExpression('explaining');
-            this.avatar.setGesture('explaining');
-        }
+        this.avatar.applyConversationalTurn(text, this.currentState);
     }
 
     _showVisualContext(pred) {

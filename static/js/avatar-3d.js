@@ -1,18 +1,20 @@
 /**
- * AI Rythu Mitra — Coordinated 3D Human Character Controller (Milestone 3)
- * Integrates:
- *  - GLTFLoader + DRACOLoader for /static/models/rythu-mitra.glb
- *  - 5 skeletal animation clips (Idle, Head_Nod, Head_Tilt, Gesture_Explain, Gesture_Listening)
- *  - Telugu phoneme/viseme lip sync across 52 ARKit facial morph targets
- *  - Context-aware facial expressions (greeting, listening, thinking, concerned, reassuring, happy, etc.)
- *  - Natural eye blinking, gaze focus, and micro-saccades
- *  - Coordinated, anatomically-clamped procedural head, body, shoulder, arm, wrist & finger gestures
+ * AI Rythu Mitra — Multimodal Synchronization Controller (Milestone 4)
+ * Coordinates:
+ *  - Audio playback state & 3-band spectral + RMS envelope
+ *  - Telugu phoneme/viseme lip synchronization (TeluguLipSyncEngine)
+ *  - Conversation-aware 14-emotion facial expression controller (EmotionEngine)
+ *  - Natural eye blinking, eye contact & thinking gaze shifts
+ *  - 4-phase human body language & gesture system (BodyLanguageEngine)
+ * Prevents morph & bone conflicts between idle, listening, thinking, speaking, and gestures.
  */
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=4';
+import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=5';
+import { EmotionEngine } from '/static/js/emotion-engine.js?v=5';
+import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=5';
 
 const STATE_CLIP_MAP = {
     idle: 'Idle',
@@ -24,33 +26,6 @@ const STATE_CLIP_MAP = {
     diagnosis_explanation: 'Gesture_Explain',
 };
 
-// Natural, subtle CC_Base_Body facial expressions (calibrated to avoid harsh distortion)
-const EXPRESSION_PRESETS = {
-    greeting:   { mouthSmileLeft: 0.18, mouthSmileRight: 0.18, cheekSquintLeft: 0.06, cheekSquintRight: 0.06, browOuterUpLeft: 0.08, browOuterUpRight: 0.08, browInnerUp: 0.04, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.04, eyeSquintRight: 0.04 },
-    listening:  { mouthSmileLeft: 0.08, mouthSmileRight: 0.08, cheekSquintLeft: 0.02, cheekSquintRight: 0.02, browOuterUpLeft: 0.06, browOuterUpRight: 0.06, browInnerUp: 0.05, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.02, eyeSquintRight: 0.02 },
-    thinking:   { mouthSmileLeft: 0.0,  mouthSmileRight: 0.0,  cheekSquintLeft: 0.0,  cheekSquintRight: 0.0,  browOuterUpLeft: 0.0,  browOuterUpRight: 0.05, browInnerUp: 0.12, browDownLeft: 0.04, browDownRight: 0.0,  mouthFrownLeft: 0.0,  mouthFrownRight: 0.0,  eyeSquintLeft: 0.05, eyeSquintRight: 0.02 },
-    explaining: { mouthSmileLeft: 0.06, mouthSmileRight: 0.06, cheekSquintLeft: 0.02, cheekSquintRight: 0.02, browOuterUpLeft: 0.07, browOuterUpRight: 0.07, browInnerUp: 0.06, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.02, eyeSquintRight: 0.02 },
-    concerned:  { mouthSmileLeft: 0.0,  mouthSmileRight: 0.0,  cheekSquintLeft: 0.0,  cheekSquintRight: 0.0,  browOuterUpLeft: 0.0,  browOuterUpRight: 0.0,  browInnerUp: 0.16, browDownLeft: 0.05, browDownRight: 0.05, mouthFrownLeft: 0.04, mouthFrownRight: 0.04, eyeSquintLeft: 0.03, eyeSquintRight: 0.03 },
-    reassuring: { mouthSmileLeft: 0.14, mouthSmileRight: 0.14, cheekSquintLeft: 0.04, cheekSquintRight: 0.04, browOuterUpLeft: 0.06, browOuterUpRight: 0.06, browInnerUp: 0.08, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.04, eyeSquintRight: 0.04 },
-    confident:  { mouthSmileLeft: 0.15, mouthSmileRight: 0.15, cheekSquintLeft: 0.05, cheekSquintRight: 0.05, browOuterUpLeft: 0.08, browOuterUpRight: 0.08, browInnerUp: 0.02, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.03, eyeSquintRight: 0.03 },
-    happy:      { mouthSmileLeft: 0.24, mouthSmileRight: 0.24, cheekSquintLeft: 0.09, cheekSquintRight: 0.09, browOuterUpLeft: 0.10, browOuterUpRight: 0.10, browInnerUp: 0.04, browDownLeft: 0,    browDownRight: 0,    mouthFrownLeft: 0,    mouthFrownRight: 0,    eyeSquintLeft: 0.06, eyeSquintRight: 0.06 },
-};
-
-// Bounded procedural additive offsets (radians) layered onto skeletal bones
-const GESTURE_OFFSETS = {
-    relaxed:        { headX: 0,     headZ: 0,     armLX: 0,     armRX: 0,     foreLX: 0,     foreRX: 0,     handLZ: 0,     handRZ: 0,     fingerCurl: 0.08 },
-    greeting:       { headX: 0.06,  headZ: 0.03,  armLX: -0.18, armRX: -0.24, foreLX: -0.25, foreRX: -0.35, handLZ: 0.12,  handRZ: -0.14, fingerCurl: 0.05 },
-    explaining:     { headX: 0.03,  headZ: 0.04,  armLX: -0.14, armRX: -0.20, foreLX: -0.22, foreRX: -0.28, handLZ: 0.10,  handRZ: -0.10, fingerCurl: 0.10 },
-    open_palm:      { headX: 0.02,  headZ: -0.02, armLX: -0.20, armRX: -0.20, foreLX: -0.26, foreRX: -0.26, handLZ: 0.18,  handRZ: -0.18, fingerCurl: 0.02 },
-    pointing:       { headX: 0.02,  headZ: 0.03,  armLX: -0.05, armRX: -0.26, foreLX: -0.08, foreRX: -0.32, handLZ: 0.0,   handRZ: -0.08, fingerCurl: 0.25 },
-    reassuring:     { headX: 0.05,  headZ: 0.05,  armLX: -0.16, armRX: -0.18, foreLX: -0.24, foreRX: -0.26, handLZ: 0.14,  handRZ: -0.14, fingerCurl: 0.06 },
-    thinking:       { headX: -0.04, headZ: 0.08,  armLX: -0.04, armRX: -0.22, foreLX: -0.06, foreRX: -0.36, handLZ: 0.02,  handRZ: -0.10, fingerCurl: 0.18 },
-    listening:      { headX: 0.04,  headZ: 0.04,  armLX: -0.04, armRX: -0.04, foreLX: -0.08, foreRX: -0.08, handLZ: 0.02,  handRZ: -0.02, fingerCurl: 0.10 },
-    warning:        { headX: -0.03, headZ: -0.02, armLX: -0.10, armRX: -0.24, foreLX: -0.12, foreRX: -0.34, handLZ: 0.05,  handRZ: -0.15, fingerCurl: 0.14 },
-    recommendation: { headX: 0.03,  headZ: -0.03, armLX: -0.18, armRX: -0.22, foreLX: -0.24, foreRX: -0.28, handLZ: 0.16,  handRZ: -0.16, fingerCurl: 0.04 },
-    goodbye:        { headX: 0.05,  headZ: 0.04,  armLX: -0.06, armRX: -0.28, foreLX: -0.08, foreRX: -0.38, handLZ: 0.04,  handRZ: -0.18, fingerCurl: 0.03 },
-};
-
 const TARGET_BONE_NAMES = [
     'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
     'shoulder.l', 'shoulder.r',
@@ -59,6 +34,13 @@ const TARGET_BONE_NAMES = [
     'hand.l', 'hand.r',
     'index1.l', 'middle1.l', 'ring1.l', 'pinky1.l',
     'index1.r', 'middle1.r', 'ring1.r', 'pinky1.r',
+];
+
+const FACIAL_KEYS = [
+    'mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight',
+    'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight', 'browDownLeft', 'browDownRight',
+    'eyeWideLeft', 'eyeWideRight', 'eyeSquintLeft', 'eyeSquintRight',
+    'mouthFrownLeft', 'mouthFrownRight',
 ];
 
 export class RythuAvatar3D {
@@ -82,15 +64,15 @@ export class RythuAvatar3D {
         this.clock = new THREE.Clock();
         this.rafId = null;
 
-        // Milestone 3 coordinated animation subsystems
+        // Multimodal Subsystems
         this.lipSync = new TeluguLipSyncEngine();
-        this.audioBands = { low: 0, mid: 0, high: 0 };
+        this.emotionEngine = new EmotionEngine();
+        this.gestureEngine = new BodyLanguageEngine();
+        this.audioBands = { rms: 0, low: 0, mid: 0, high: 0 };
 
-        this.currentExpression = 'greeting';
-        this.exprWeights = { ...EXPRESSION_PRESETS.greeting };
-
-        this.currentGesture = 'relaxed';
-        this.gestureState = { ...GESTURE_OFFSETS.relaxed };
+        this.emotionState = this.emotionEngine.buildPresetState('neutral', 'init');
+        this.currentFacial = { ...this.emotionState.facial };
+        this.currentHead = { pitch: 0, tilt: 0 };
 
         // Eye blink & gaze
         this.nextBlinkAt = 2.4;
@@ -180,12 +162,12 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Close-up face & upper-shoulders portrait framing so facial expressions and lip sync are crisp
-        const targetY = this._modelBox.min.y + size.y * 0.80;
-        const distance = aspect < 0.75 ? size.y * 0.68 : size.y * 0.62;
+        // Balanced upper-body + face portrait so both facial expressions and hand gestures are visible
+        const targetY = this._modelBox.min.y + size.y * 0.74;
+        const distance = aspect < 0.75 ? size.y * 0.88 : size.y * 0.82;
 
-        this.camera.position.set(center.x, targetY + 0.02, center.z + Math.max(0.72, distance));
-        this.camera.lookAt(center.x, targetY - 0.01, center.z);
+        this.camera.position.set(center.x, targetY + 0.02, center.z + Math.max(0.95, distance));
+        this.camera.lookAt(center.x, targetY - 0.02, center.z);
     }
 
     _loadModel() {
@@ -241,35 +223,56 @@ export class RythuAvatar3D {
         );
     }
 
+    setFarmerContext(text) {
+        this.emotionEngine.setFarmerContext(text);
+    }
+
+    /**
+     * Coordinate emotion, eye, head, and 4-phase body gesture from assistant text + state.
+     */
+    applyConversationalTurn(assistantText, stateOverride = null) {
+        const state = stateOverride || this.currentState;
+        const emotionState = this.emotionEngine.analyze(assistantText, { assistantState: state });
+        this.applyEmotionState(emotionState);
+        if (assistantText) {
+            this.lipSync.enqueueText(assistantText);
+        }
+        return emotionState;
+    }
+
+    applyEmotionState(emotionState) {
+        if (!emotionState) return;
+        this.emotionState = emotionState;
+        this.gestureEngine.trigger(emotionState.gestureCategory, emotionState.gestureIntensity);
+    }
+
+    setEmotion(emotionName) {
+        const st = this.emotionEngine.buildPresetState(emotionName, 'manual_test');
+        this.applyEmotionState(st);
+        return st;
+    }
+
+    setGesture(gestureCategory, intensity = 0.75) {
+        this.gestureEngine.trigger(gestureCategory, intensity);
+    }
+
     setState(newState, immediate = false) {
         if (!newState) return;
         this.currentState = newState;
 
         if (newState === 'idle') {
-            this.setExpression('greeting');
-            this.setGesture('relaxed');
             this.lipSync.reset();
-        } else if (newState === 'listening') {
-            this.setExpression('listening');
-            this.setGesture('listening');
+            this.applyEmotionState(this.emotionEngine.buildPresetState('neutral', 'idle'));
+        } else if (newState === 'listening' || newState === 'interrupted') {
             this.lipSync.reset();
+            this.applyEmotionState(this.emotionEngine.buildPresetState('listening', newState));
         } else if (newState === 'thinking') {
-            this.setExpression('thinking');
-            this.setGesture('thinking');
             this.lipSync.reset();
-        } else if (newState === 'speaking') {
-            this.setExpression('explaining');
-            this.setGesture('explaining');
-        } else if (newState === 'interrupted') {
-            this.setExpression('listening');
-            this.setGesture('listening');
-            this.lipSync.reset();
+            this.applyEmotionState(this.emotionEngine.buildPresetState('thinking', 'thinking'));
         } else if (newState === 'camera_guidance') {
-            this.setExpression('reassuring');
-            this.setGesture('open_palm');
+            this.applyEmotionState(this.emotionEngine.buildPresetState('reassurance', 'camera_guidance'));
         } else if (newState === 'diagnosis_explanation') {
-            this.setExpression('reassuring');
-            this.setGesture('recommendation');
+            this.applyEmotionState(this.emotionEngine.buildPresetState('confidence', 'diagnosis_explanation'));
         }
 
         const clipName = STATE_CLIP_MAP[newState] || 'Idle';
@@ -287,33 +290,16 @@ export class RythuAvatar3D {
         this.activeAction = nextAction;
     }
 
-    setExpression(exprName) {
-        if (EXPRESSION_PRESETS[exprName]) {
-            this.currentExpression = exprName;
-        }
-    }
-
-    setGesture(gestureName) {
-        if (GESTURE_OFFSETS[gestureName]) {
-            this.currentGesture = gestureName;
-        }
-    }
-
     enqueueSpeechText(text) {
         this.lipSync.enqueueText(text);
     }
 
     setAudioBands(bands) {
-        this.audioBands = bands || { low: 0, mid: 0, high: 0 };
+        this.audioBands = bands || { rms: 0, low: 0, mid: 0, high: 0 };
     }
 
-    /** Backwards-compatible helper for local speechSynthesis fallback. */
     setSpeechAmplitude(level, highFreqEnergy = 0) {
-        this.audioBands = {
-            low: level,
-            mid: level * 0.8,
-            high: highFreqEnergy,
-        };
+        this.audioBands = { rms: level, low: level, mid: level * 0.8, high: highFreqEnergy };
     }
 
     _setMorph(name, value) {
@@ -333,24 +319,27 @@ export class RythuAvatar3D {
             this.currentState === 'camera_guidance' ||
             this.currentState === 'diagnosis_explanation';
 
-        // 1. Telugu Phoneme/Viseme Lip Sync
+        // 1. Telugu Phoneme/Viseme Lip Sync Layer
         const lipWeights = this.lipSync.update(dt, isTalkingState, this.audioBands);
         for (const [morphName, val] of Object.entries(lipWeights)) {
             this._setMorph(morphName, val);
         }
 
-        // 2. Smooth Context-Aware Facial Expressions
-        const targetExpr = EXPRESSION_PRESETS[this.currentExpression] || EXPRESSION_PRESETS.listening;
-        const exprBlend = Math.min(1, dt * 4.5);
-        for (const key of Object.keys(EXPRESSION_PRESETS.greeting)) {
-            const targetVal = targetExpr[key] || 0;
-            this.exprWeights[key] += (targetVal - this.exprWeights[key]) * exprBlend;
-            // Dampen smile slightly during wide open vowels so mouth shapes stay natural
-            const smileDamp = (key.startsWith('mouthSmile') && lipWeights.jawOpen > 0.25) ? 0.55 : 1.0;
-            this._setMorph(key, this.exprWeights[key] * smileDamp);
+        // 2. Smooth Emotion Expression Layer (non-conflicting with lip sync)
+        const targetFacial = this.emotionState.facial;
+        const transitionSpeed = 1 / Math.max(0.2, this.emotionState.transitionDuration || 0.45);
+        const exprBlend = Math.min(1, dt * transitionSpeed * 2.2);
+
+        for (const key of FACIAL_KEYS) {
+            const targetVal = targetFacial[key] || 0;
+            this.currentFacial[key] += (targetVal - this.currentFacial[key]) * exprBlend;
+            // Dampen smile slightly during wide open vowels so mouth shapes stay clean
+            const smileDamp = (key.startsWith('mouthSmile') && lipWeights.jawOpen > 0.22) ? 0.50 : 1.0;
+            this._setMorph(key, this.currentFacial[key] * smileDamp);
         }
 
-        // 3. Natural Eye Blinking
+        // 3. Natural Eye Blinking (rate modulated by emotion)
+        const blinkRate = this.emotionState.eye?.blinkRate || 1.0;
         if (elapsed >= this.nextBlinkAt && this.blinkProgress < 0) {
             this.blinkProgress = 0;
         }
@@ -361,19 +350,22 @@ export class RythuAvatar3D {
                 blinkVal = Math.sin(this.blinkProgress * Math.PI);
             } else {
                 this.blinkProgress = -1;
-                this.nextBlinkAt = elapsed + 2.4 + Math.random() * 2.8;
+                this.nextBlinkAt = elapsed + (2.3 + Math.random() * 2.6) / blinkRate;
             }
         }
         this._setMorph('eyeBlinkLeft', blinkVal);
         this._setMorph('eyeBlinkRight', blinkVal);
 
-        // 4. Subtle Eye Gaze & Micro-Saccades (clamped <= 0.07 to avoid eyelid clipping)
+        // 4. Coordinated Eye Contact & Thinking Gaze Shifts (clamped <= 0.07)
+        const gazeMode = this.emotionState.eye?.gazeMode || 'contact';
         if (elapsed >= this.nextGazeShiftAt) {
-            this.nextGazeShiftAt = elapsed + 2.0 + Math.random() * 2.4;
-            if (this.currentState === 'thinking') {
+            this.nextGazeShiftAt = elapsed + 2.0 + Math.random() * 2.2;
+            if (gazeMode === 'think_up') {
                 this.gazeTarget = { x: -0.07, y: 0.06 };
+            } else if (gazeMode === 'soft_down') {
+                this.gazeTarget = { x: (Math.random() - 0.5) * 0.03, y: -0.04 };
             } else {
-                this.gazeTarget = { x: (Math.random() - 0.5) * 0.05, y: (Math.random() - 0.5) * 0.03 };
+                this.gazeTarget = { x: (Math.random() - 0.5) * 0.04, y: (Math.random() - 0.5) * 0.025 };
             }
         }
         const gazeBlend = Math.min(1, dt * 6);
@@ -399,40 +391,42 @@ export class RythuAvatar3D {
     }
 
     _updateProceduralBody(dt, elapsed) {
-        const target = GESTURE_OFFSETS[this.currentGesture] || GESTURE_OFFSETS.relaxed;
-        const blend = Math.min(1, dt * 5.0);
-        for (const k of Object.keys(GESTURE_OFFSETS.relaxed)) {
-            this.gestureState[k] += (target[k] - this.gestureState[k]) * blend;
-        }
+        const speechEnergy = this.audioBands.rms || Math.max(this.audioBands.low, this.audioBands.mid);
+        const pose = this.gestureEngine.update(dt, elapsed, speechEnergy);
 
-        const speechEnergy = Math.max(this.audioBands.low, this.audioBands.mid);
-        const talkWave = speechEnergy > 0.04 ? Math.sin(elapsed * 4.2) * 0.045 * speechEnergy : 0;
-        const breath = Math.sin(elapsed * 1.4) * 0.012;
-        const listenNod = this.currentState === 'listening' ? Math.sin(elapsed * 2.1) * 0.025 : 0;
+        // Smooth head behaviour from EmotionEngine
+        const targetHead = this.emotionState.head || { pitch: 0, tilt: 0, nodFreq: 0 };
+        const headBlend = Math.min(1, dt * 4.5);
+        this.currentHead.pitch += (targetHead.pitch - this.currentHead.pitch) * headBlend;
+        this.currentHead.tilt += (targetHead.tilt - this.currentHead.tilt) * headBlend;
 
-        // Subtle torso breathing & weight shift
-        this._applyAdditiveBone('spine_02.x', breath, 0, Math.sin(elapsed * 0.7) * 0.012);
+        const nodWave = targetHead.nodFreq > 0 ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.022 : 0;
+        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 4.0) * 0.025 * speechEnergy : 0;
+        const breath = Math.sin(elapsed * 1.35) * 0.010;
 
-        // Coordinated head & neck movement
+        this._applyAdditiveBone('spine_02.x', breath, 0, pose.spineZ);
         this._applyAdditiveBone(
             'head.x',
-            this.gestureState.headX + listenNod + talkWave,
-            Math.sin(elapsed * 0.9) * 0.025,
-            this.gestureState.headZ
+            this.currentHead.pitch + nodWave + talkHead,
+            Math.sin(elapsed * 0.8) * 0.02,
+            this.currentHead.tilt
         );
 
-        // Anatomically bounded arm, forearm, wrist & finger articulation
-        this._applyAdditiveBone('arm_stretch.l', this.gestureState.armLX + talkWave * 0.8, 0, 0.03);
-        this._applyAdditiveBone('arm_stretch.r', this.gestureState.armRX - talkWave * 0.8, 0, -0.03);
-        this._applyAdditiveBone('forearm_stretch.l', this.gestureState.foreLX + talkWave, 0, 0);
-        this._applyAdditiveBone('forearm_stretch.r', this.gestureState.foreRX - talkWave, 0, 0);
-        this._applyAdditiveBone('hand.l', 0, 0, this.gestureState.handLZ);
-        this._applyAdditiveBone('hand.r', 0, 0, this.gestureState.handRZ);
+        this._applyAdditiveBone('shoulder.l', 0, 0, pose.shoulderL);
+        this._applyAdditiveBone('shoulder.r', 0, 0, -pose.shoulderR);
+        this._applyAdditiveBone('arm_stretch.l', pose.armLX, pose.armLY, pose.armLZ);
+        this._applyAdditiveBone('arm_stretch.r', pose.armRX, pose.armRY, pose.armRZ);
+        this._applyAdditiveBone('forearm_stretch.l', pose.foreLX, 0, 0);
+        this._applyAdditiveBone('forearm_stretch.r', pose.foreRX, 0, 0);
+        this._applyAdditiveBone('hand.l', pose.handLX, 0, pose.handLZ);
+        this._applyAdditiveBone('hand.r', pose.handRX, 0, pose.handRZ);
 
-        const curl = this.gestureState.fingerCurl;
-        for (const f of ['index1.l', 'middle1.l', 'ring1.l', 'pinky1.l', 'index1.r', 'middle1.r', 'ring1.r', 'pinky1.r']) {
-            const scale = (f.startsWith('index') && this.currentGesture === 'pointing') ? 0.02 : curl;
-            this._applyAdditiveBone(f, scale, 0, 0);
+        for (const f of ['index1.l', 'middle1.l', 'ring1.l', 'pinky1.l']) {
+            this._applyAdditiveBone(f, pose.fingerCurlL, 0, 0);
+        }
+        this._applyAdditiveBone('index1.r', pose.indexPointR, 0, 0);
+        for (const f of ['middle1.r', 'ring1.r', 'pinky1.r']) {
+            this._applyAdditiveBone(f, pose.fingerCurlR, 0, 0);
         }
     }
 
@@ -458,8 +452,11 @@ export class RythuAvatar3D {
         return {
             loaded: Boolean(this.modelRoot),
             state: this.currentState,
-            expression: this.currentExpression,
-            gesture: this.currentGesture,
+            emotion: this.emotionState.primaryEmotion,
+            secondaryEmotion: this.emotionState.secondaryEmotion,
+            intention: this.emotionState.intention,
+            gesture: this.gestureEngine.category,
+            gesturePhase: this.gestureEngine.phase,
             animations: Object.keys(this.clips),
             morphMeshCount: this.morphMeshes.length,
             boundBoneCount: Object.keys(this.bones).length,
