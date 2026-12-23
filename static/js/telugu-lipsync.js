@@ -133,12 +133,16 @@ export class TeluguLipSyncEngine {
         }
 
         const targetShape = VISEME_SHAPES[this.currentViseme] || VISEME_SHAPES.SIL;
-        // Scale mouth openness proportionally to live speech energy so soft/loud syllables look natural
-        const energyGain = isSilent ? 0 : Math.min(1.15, 0.30 + this.smoothedRms * 1.45);
-        const blendRate = Math.min(1, dt * (isSilent ? 18 : 26));
+        const nextViseme = (!isSilent && this.visemeQueue.length > 0) ? this.visemeQueue[0] : null;
+        const nextShape = nextViseme ? (VISEME_SHAPES[nextViseme] || targetShape) : targetShape;
+
+        // Scale mouth openness proportionally to live speech energy with coarticulation lookahead
+        const energyGain = isSilent ? 0 : Math.min(1.15, 0.32 + this.smoothedRms * 1.45);
+        const blendRate = Math.min(1, dt * (isSilent ? 20 : 28));
 
         for (const key of Object.keys(VISEME_SHAPES.SIL)) {
-            const targetVal = (targetShape[key] || 0) * energyGain;
+            const coarticulated = (targetShape[key] || 0) * 0.72 + (nextShape[key] || 0) * 0.28;
+            const targetVal = coarticulated * energyGain;
             this.currentWeights[key] += (targetVal - this.currentWeights[key]) * blendRate;
         }
 

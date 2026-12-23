@@ -3,10 +3,10 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=11';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=11';
-import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=11';
-import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=11';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=12';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=12';
+import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=12';
+import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=12';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -223,12 +223,19 @@ class RythuMitraApp {
             ctxVideoList: $('ctxVideoList'),
             ctxAdvisoryBody: $('ctxAdvisoryBody'),
             readAloudBtn: $('readAloudBtn'),
-            advisoryBtn: $('advisoryBtn'),
+            quickDiagBtn: $('quickDiagBtn'),
+            topProfileBtn: $('topProfileBtn'),
+            refreshHistoryBtn: $('refreshHistoryBtn'),
+            saveProfileBtn: $('saveProfileBtn'),
+            profCrop: $('profCrop'),
+            profSoil: $('profSoil'),
+            profIrrigation: $('profIrrigation'),
+            profDistrict: $('profDistrict'),
+            tabHome: $('tabHome'),
+            tabDiagnosis: $('tabDiagnosis'),
+            tabHistory: $('tabHistory'),
+            tabProfile: $('tabProfile'),
             saveDiagnosisBtn: $('saveDiagnosisBtn'),
-            openHistoryBtn: $('openHistoryBtn'),
-            historyBtn: $('historyBtn'),
-            historyModal: $('historyModal'),
-            closeHistoryBtn: $('closeHistoryBtn'),
             historyModalList: $('historyModalList'),
         };
     }
@@ -240,6 +247,25 @@ class RythuMitraApp {
         this.els.cameraBtn.addEventListener('click', () =>
             this.openCameraModal('మీ పంట ఆకును స్పష్టంగా చూపించండి. నేను వ్యాధిని గుర్తించి చికిత్స చెబుతాను.')
         );
+        this.els.quickDiagBtn?.addEventListener('click', () => {
+            this.switchTab('diagnosis');
+            this.openCameraModal('మీ పంట ఆకును కెమెరాతో తీయండి లేదా గ్యాలరీ నుండి ఎంచుకోండి.');
+        });
+        this.els.topProfileBtn?.addEventListener('click', () => this.switchTab('profile'));
+        this.els.refreshHistoryBtn?.addEventListener('click', () => this._openHistoryModal());
+        this.els.saveProfileBtn?.addEventListener('click', () => this._saveProfile());
+
+        document.querySelectorAll('.nav-item[data-nav]').forEach((btn) => {
+            btn.addEventListener('click', () => this.switchTab(btn.dataset.nav));
+        });
+
+        window.addEventListener('popstate', () => {
+            if (!this.els.cameraModal.classList.contains('hidden')) {
+                this.closeCameraModal();
+            } else if (document.body.dataset.tab !== 'home') {
+                this.switchTab('home', false);
+            }
+        });
 
         this.els.toggleTranscriptBtn.addEventListener('click', () => {
             this.els.transcriptDrawer.classList.toggle('collapsed');
@@ -274,22 +300,41 @@ class RythuMitraApp {
             this.networkManager?.setManualLowData(next);
             this._syncLowDataButton();
         });
-        this.els.doneCameraBtn.addEventListener('click', () => this.closeCameraModal());
-        this.els.closeCtxPanelBtn.addEventListener('click', () => {
+        this.els.doneCameraBtn?.addEventListener('click', () => this.closeCameraModal());
+        this.els.closeCtxPanelBtn?.addEventListener('click', () => {
             this.els.visualContextPanel.classList.add('hidden');
             document.body.classList.remove('has-context-panel');
         });
         this.els.readAloudBtn?.addEventListener('click', () => this._readDiagnosisAloud());
-        this.els.advisoryBtn?.addEventListener('click', () => this._openStandaloneAdvisory());
-        this.els.saveDiagnosisBtn.addEventListener('click', () => this._saveCurrentDiagnosis());
-        this.els.openHistoryBtn.addEventListener('click', () => this._openHistoryModal());
-        this.els.historyBtn.addEventListener('click', () => this._openHistoryModal());
-        this.els.closeHistoryBtn.addEventListener('click', () =>
-            this.els.historyModal.classList.add('hidden')
-        );
+        this.els.saveDiagnosisBtn?.addEventListener('click', () => this._saveCurrentDiagnosis());
         document.querySelectorAll('.ctx-tab').forEach((btn) => {
             btn.addEventListener('click', () => this._switchTreatmentTab(btn.dataset.tab));
         });
+    }
+
+    switchTab(tabName, pushHistory = true) {
+        const tabs = {
+            home: this.els.tabHome,
+            diagnosis: this.els.tabDiagnosis,
+            history: this.els.tabHistory,
+            profile: this.els.tabProfile,
+        };
+        if (!tabs[tabName]) return;
+
+        document.body.dataset.tab = tabName;
+        Object.entries(tabs).forEach(([k, el]) => {
+            el?.classList.toggle('hidden', k !== tabName);
+            el?.classList.toggle('active', k === tabName);
+        });
+        document.querySelectorAll('.nav-item[data-nav]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.nav === tabName);
+        });
+
+        if (pushHistory && window.history?.pushState) {
+            window.history.pushState({ tab: tabName }, '', `#${tabName}`);
+        }
+        if (tabName === 'history') this._openHistoryModal();
+        if (tabName === 'profile') this._loadProfile();
     }
 
     async _checkVoiceStatus() {
@@ -356,12 +401,12 @@ class RythuMitraApp {
 
         if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
             this.els.offlineInputBar.classList.remove('hidden');
-            this.els.networkBadge.className = 'status-badge subtle-lowdata';
-            this.els.networkBadge.textContent = '● తక్కువ డేటా మోడ్';
+            this.els.networkBadge.className = 'conn-pill lowdata';
+            this.els.networkBadge.textContent = '● తక్కువ డేటా';
         } else if (mode === NETWORK_MODES.OFFLINE) {
             this.els.offlineInputBar.classList.remove('hidden');
-            this.els.networkBadge.className = 'status-badge offline';
-            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్';
+            this.els.networkBadge.className = 'conn-pill offline';
+            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్';
         } else if (this.isOnline) {
             this._syncOfflineHistory();
         }
@@ -370,29 +415,29 @@ class RythuMitraApp {
     _updateNetworkBadge() {
         const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
         if (mode === NETWORK_MODES.OFFLINE || !this.isOnline) {
-            this.els.networkBadge.className = 'status-badge offline';
-            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్ మోడ్';
+            this.els.networkBadge.className = 'conn-pill offline';
+            this.els.networkBadge.textContent = '● ఆఫ్‌లైన్';
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
         if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
-            this.els.networkBadge.className = 'status-badge subtle-lowdata';
-            this.els.networkBadge.textContent = '● తక్కువ డేటా మోడ్';
+            this.els.networkBadge.className = 'conn-pill lowdata';
+            this.els.networkBadge.textContent = '● తక్కువ డేటా';
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.els.networkBadge.className = 'status-badge live';
-            this.els.networkBadge.textContent = '● లైవ్ కనెక్షన్ (Gemini Live)';
+            this.els.networkBadge.className = 'conn-pill';
+            this.els.networkBadge.textContent = '● లైవ్ వాయిస్';
             this.els.offlineInputBar.classList.add('hidden');
         } else if (this.providerStatus.ready) {
-            this.els.networkBadge.className = 'status-badge ready';
-            this.els.networkBadge.textContent = '● ఆన్‌లైన్ సిద్ధం';
+            this.els.networkBadge.className = 'conn-pill';
+            this.els.networkBadge.textContent = '● ఆన్‌లైన్';
             this.els.offlineInputBar.classList.add('hidden');
         } else {
-            this.els.networkBadge.className = 'status-badge warning';
-            this.els.networkBadge.textContent = '● ఆన్‌లైన్ (API కీ అవసరం)';
+            this.els.networkBadge.className = 'conn-pill warning';
+            this.els.networkBadge.textContent = '● API కీ అవసరం';
             this.els.offlineInputBar.classList.remove('hidden');
         }
     }
@@ -675,12 +720,12 @@ class RythuMitraApp {
         this.els.transcriptList.scrollTop = this.els.transcriptList.scrollHeight;
     }
 
-    // ─── Integrated Crop Camera Flow (Automatic Camera Opening) ───
+    // ─── Integrated Crop Camera Flow (Automatic Camera Opening + Gallery) ───
     async openCameraModal(reason) {
+        this.switchTab('diagnosis');
         this.pendingCameraReason = reason;
         this.els.cameraReasonText.textContent = reason;
         this.els.cameraModal.classList.remove('hidden');
-        document.body.classList.add('has-context-panel');
         this.els.cameraResultView.classList.add('hidden');
         this.setAssistantState('camera_guidance');
 
@@ -691,9 +736,6 @@ class RythuMitraApp {
     closeCameraModal() {
         this._stopCameraStream();
         this.els.cameraModal.classList.add('hidden');
-        if (this.els.visualContextPanel?.classList.contains('hidden')) {
-            document.body.classList.remove('has-context-panel');
-        }
         this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
     }
 
@@ -763,7 +805,12 @@ class RythuMitraApp {
     }
 
     async _handleGalleryFile(file) {
+        this._stopCameraStream();
         this.capturedBlob = file;
+        this.uploader.lastUploadedHash = null;
+        this.els.galleryFileInput.value = '';
+        this.switchTab('diagnosis');
+        this.els.cameraModal.classList.remove('hidden');
         await this._prepareCompressedPreview(file);
         this.els.cameraPermissionView.classList.add('hidden');
         this.els.cameraPreviewView.classList.remove('hidden');
@@ -817,8 +864,8 @@ class RythuMitraApp {
             if (mode !== NETWORK_MODES.OFFLINE && navigator.onLine) {
                 result = await this.uploader.uploadWithRetry(uploadBlob, {
                     farmerId: 'default_farmer',
-                    cropHint: this.sessionMemory.crop_name || '',
-                    onlineVerify: !isLowBw,
+                    cropHint: '',
+                    onlineVerify: navigator.onLine,
                     compact: isLowBw,
                     hash: this.compressedInfo?.hash || '',
                     timeoutMs: isLowBw ? 20000 : 12000,
@@ -1275,8 +1322,8 @@ class RythuMitraApp {
     }
 
     async _openHistoryModal() {
-        this.els.historyModal.classList.remove('hidden');
         const listEl = this.els.historyModalList;
+        if (!listEl) return;
         listEl.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted)">చరిత్ర లోడ్ అవుతోంది...</div>';
 
         const offlineQueue = JSON.parse(localStorage.getItem('rythu_offline_diag_queue') || '[]');
@@ -1317,6 +1364,39 @@ class RythuMitraApp {
                 <div style="font-size:0.75rem;color:var(--text-muted)">తీవ్రత: ${item.severity || '-'} • ${dateStr} • ${item.mode || ''}</div>
             `;
             listEl.appendChild(div);
+        }
+    }
+
+    async _loadProfile() {
+        try {
+            const res = await fetch('/api/profile/crop?farmer_id=default_farmer');
+            if (!res.ok) return;
+            const p = await res.json();
+            if (this.els.profCrop) this.els.profCrop.value = p.crop_name || '';
+            if (this.els.profSoil) this.els.profSoil.value = p.soil_type || '';
+            if (this.els.profIrrigation) this.els.profIrrigation.value = p.irrigation_method || '';
+            if (this.els.profDistrict) this.els.profDistrict.value = p.location_district || '';
+        } catch { /* ignore */ }
+    }
+
+    async _saveProfile() {
+        try {
+            const res = await fetch('/api/profile/crop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    farmer_id: 'default_farmer',
+                    crop_name: this.els.profCrop?.value || '',
+                    soil_type: this.els.profSoil?.value || '',
+                    irrigation_method: this.els.profIrrigation?.value || '',
+                    location_district: this.els.profDistrict?.value || '',
+                }),
+            });
+            if (res.ok) {
+                this.showNotice('రైతు ప్రొఫైల్ సేవ్ చేయబడింది!', 'success');
+            }
+        } catch {
+            this.showNotice('ప్రొఫైల్ సేవ్ కాలేదు.', 'error');
         }
     }
 

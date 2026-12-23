@@ -3,15 +3,17 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="description" content="AI రైతు మిత్ర — రైతుల కోసం లైవ్ 3D తెలుగు వ్యవసాయ వాయిస్ సహాయకుడు.">
-    <meta name="theme-color" content="#0b1911">
+    <meta name="theme-color" content="#0b1f13">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <title>AI రైతు మిత్ర — లైవ్ 3D వ్యవసాయ సహాయకుడు</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=11">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=12">
     <link rel="manifest" href="/static/manifest.json">
 
     <script type="importmap">
@@ -25,197 +27,242 @@
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
 </head>
 
-<body>
-    <div class="app-shell">
-        <!-- Top Status Bar -->
-        <header class="top-bar">
+<body data-tab="home">
+    <div class="android-shell">
+        <!-- Clean Android Top App Bar -->
+        <header class="app-bar">
             <div class="brand">
                 <img src="/static/logo.png" alt="Rythu Mitra Logo" class="brand-logo">
                 <div>
                     <div class="brand-title">AI రైతు మిత్ర</div>
-                    <div class="brand-sub">లైవ్ తెలుగు వ్యవసాయ సహాయకుడు</div>
+                    <div class="brand-sub">తెలుగు వ్యవసాయ సహాయకుడు</div>
                 </div>
             </div>
-            <div class="status-group">
-                <span id="networkBadge" class="status-badge">● తనిఖీ చేస్తోంది...</span>
-                <span id="syncPendingBadge" class="status-badge warning hidden">● Sync Pending (0)</span>
-                <button id="lowDataToggleBtn" class="btn-chip" type="button" title="లో-డేటా మోడ్">📶 లో-డేటా: ఆఫ్</button>
-                <span id="micPermBadge" class="perm-badge">🎤 మైక్: సిద్ధం</span>
-                <span id="camPermBadge" class="perm-badge">📷 కెమెరా: సిద్ధం</span>
-                <a href="/cropdoc" class="legacy-link" title="CropDoc Classic">🌿 CropDoc</a>
+            <div class="app-bar-actions">
+                <span id="networkBadge" class="conn-pill">● ఆన్‌లైన్</span>
+                <span id="syncPendingBadge" class="conn-pill warning hidden">● Sync (0)</span>
+                <button id="topProfileBtn" class="icon-btn" type="button" aria-label="ప్రొఫైల్ మరియు సెట్టింగ్స్">👤</button>
             </div>
         </header>
 
-        <!-- Notice Banner -->
+        <!-- Transient Notice Banner -->
         <div id="noticeBanner" class="notice-banner" role="alert"></div>
 
-        <!-- Central 3D Human Assistant Stage -->
-        <main class="stage-wrapper">
-            <div id="avatarStage" class="avatar-stage" aria-label="3D Rythu Mitra Assistant"></div>
-            <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర 3D రూపాన్ని సిద్ధం చేస్తున్నాము...</div>
-
-            <!-- Contextual Farmer-Friendly Diagnosis & Advisory Panel (Milestone 8) -->
-            <aside id="visualContextPanel" class="context-panel hidden" aria-label="పంట నిర్ధారణ మరియు పూర్తి సలహాలు">
-                <div class="context-header">
-                    <span id="ctxCropDisease" class="ctx-title">పంట పరీక్ష ఫలితం</span>
-                    <div style="display:flex;gap:6px;">
-                        <button id="readAloudBtn" class="btn-chip" type="button" title="తెలుగులో వినిపించు">🔊 వినిపించు</button>
-                        <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
+        <!-- Main Split / Stacked Workspace -->
+        <div class="workspace-body">
+            <!-- Persistent 3D Rythu Mitra Stage (Head-to-Chest) -->
+            <section class="avatar-pane" aria-label="3D Rythu Mitra Assistant">
+                <div id="avatarStage" class="avatar-stage"></div>
+                <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర సిద్ధమవుతోంది...</div>
+                <div class="avatar-overlay-bar">
+                    <div id="statePill" class="state-pill" data-state="idle">
+                        <span class="state-dot"></span>
+                        <span id="stateText">సిద్ధంగా ఉన్నాను</span>
                     </div>
+                    <canvas id="waveformCanvas" class="waveform-canvas" width="140" height="26"></canvas>
                 </div>
-                <div class="ctx-meta-row">
-                    <span id="ctxHealthBadge" class="ctx-badge">-</span>
-                    <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
-                    <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
-                    <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
-                </div>
-                <div id="ctxPlainSummary" class="ctx-plain-summary"></div>
-                <div id="ctxCropCandidates" class="ctx-candidates hidden"></div>
-                <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
-                <p id="ctxUncertaintyNote" class="ctx-warning hidden">
-                    ⚠️ ఖచ్చితమైన వ్యాధిని గుర్తించలేకపోయాను. దయచేసి స్పష్టమైన సమాచారం ఇవ్వండి లేదా మరో ఫోటో పంపండి.
-                </p>
-                <p id="ctxSymptoms" class="ctx-symptoms"></p>
-                <p id="ctxCause" class="ctx-cause hidden"></p>
-                <div id="ctxOtherDiagnoses" class="ctx-other hidden"></div>
-                <div id="ctxSmartQuestions" class="ctx-questions hidden"></div>
-                <details id="ctxScientificDetails" class="ctx-scientific-details">
-                    <summary>🔬 శాస్త్రీయ వివరాలు (Scientific Details)</summary>
-                    <p id="ctxScientificText" style="margin-top:4px;"></p>
-                </details>
+            </section>
 
-                <!-- Unified Single-Flow Diagnosis & Treatment Sections -->
-                <div id="ctxUnifiedSections" class="ctx-unified">
-                    <div class="ctx-section-block">
-                        <h4>🌱 సేంద్రియ మందులు / సహజ నివారణ పద్ధతులు</h4>
-                        <ul id="ctxOrganicList" class="ctx-list"></ul>
+            <!-- Tabbed Android Content Pane -->
+            <main class="content-pane">
+                <!-- TAB 1: HOME (Voice & Transcript) -->
+                <section id="tabHome" class="tab-view active">
+                    <div class="greeting-card">
+                        <div class="greeting-title">🙏 నమస్కారం రైతు గారూ!</div>
+                        <p class="greeting-sub">మీ పంట సమస్యల గురించి తెలుగులో మాట్లాడండి లేదా ఆకు ఫోటో పంపండి.</p>
                     </div>
-                    <div class="ctx-section-block">
-                        <h4>🧪 రసాయన మందులు</h4>
-                        <ul id="ctxChemicalList" class="ctx-list"></ul>
+
+                    <div id="transcriptDrawer" class="transcript-card">
+                        <div class="card-header">
+                            <span>💬 సంభాషణ వివరాలు</span>
+                            <div class="card-actions">
+                                <button id="clearTranscriptBtn" class="btn-chip" type="button">క్లియర్</button>
+                                <button id="toggleTranscriptBtn" class="btn-chip" type="button">దాచు / చూపు</button>
+                            </div>
+                        </div>
+                        <div id="transcriptList" class="transcript-list"></div>
                     </div>
-                    <div class="ctx-section-block">
-                        <h4>🛡️ నివారణ చర్యలు</h4>
-                        <ul id="ctxPreventionList" class="ctx-list"></ul>
+
+                    <div id="offlineInputBar" class="text-input-row hidden">
+                        <input id="offlineTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి..." autocomplete="off">
+                        <button id="offlineSendBtn" class="btn-send" type="button">పంపు</button>
                     </div>
-                    <div class="ctx-section-block">
-                        <h4>🎥 ఈ వ్యాధికి సంబంధించిన వీడియోలు చూడండి</h4>
-                        <div id="ctxVideoList" class="ctx-video-list"></div>
+
+                    <div class="primary-voice-bar">
+                        <button id="startCallBtn" class="btn-primary-pill" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
+                        <button id="muteBtn" class="btn-secondary-pill hidden" type="button">🔇 మ్యూట్</button>
+                        <button id="quickDiagBtn" class="btn-secondary-pill" type="button">📷 పంట పరీక్ష</button>
+                        <button id="endCallBtn" class="btn-danger-pill hidden" type="button">📞 ముగించు</button>
                     </div>
-                </div>
+                </section>
 
-                <div class="ctx-tabs" style="margin-top:4px;">
-                    <button class="ctx-tab" data-tab="lifecycle" type="button">🌾 పూర్తి సలహాలు</button>
-                    <button class="ctx-tab" data-tab="nextcrop" type="button">🔄 తర్వాత పంట</button>
-                </div>
-                <div id="ctxAdvisoryBody" class="hidden"></div>
-                <div class="ctx-footer-actions">
-                    <button id="saveDiagnosisBtn" class="btn-chip" type="button">💾 నివేదిక సేవ్ చేయి</button>
-                    <button id="openHistoryBtn" class="btn-chip" type="button">🕒 గత చరిత్ర</button>
-                </div>
-            </aside>
-        </main>
+                <!-- TAB 2: CROP DIAGNOSIS (Camera + Gallery + Unified Result) -->
+                <section id="tabDiagnosis" class="tab-view hidden">
+                    <!-- Dual Capture Card (Camera + Gallery ALWAYS visible) -->
+                    <div class="android-card capture-card">
+                        <div class="card-header">
+                            <span>🌿 పంట ఆకు పరీక్ష</span>
+                            <span id="camPermBadge" class="mini-status">📷 సిద్ధం</span>
+                        </div>
 
-        <!-- Bottom Live Conversation HUD -->
-        <section class="bottom-hud">
-            <div class="state-row">
-                <div id="statePill" class="state-pill" data-state="idle">
-                    <span class="state-dot"></span>
-                    <span id="stateText">సిద్ధంగా ఉన్నాను</span>
-                </div>
-                <canvas id="waveformCanvas" class="waveform-canvas" width="190" height="32"></canvas>
-            </div>
+                        <div class="dual-action-row">
+                            <button id="cameraBtn" class="btn-action-primary" type="button">📷 కెమెరాతో ఫోటో తీయండి</button>
+                            <button id="galleryFallbackBtn" class="btn-action-secondary" type="button">🖼️ గ్యాలరీ నుండి ఫోటో ఎంచుకోండి</button>
+                            <input id="galleryFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden">
+                        </div>
 
-            <!-- Conversation Transcript -->
-            <div id="transcriptDrawer" class="transcript-drawer">
-                <div class="transcript-header">
-                    <span>💬 సంభాషణ వివరాలు (Transcript)</span>
-                    <div class="transcript-actions">
-                        <button id="clearTranscriptBtn" class="btn-chip" type="button">క్లియర్</button>
-                        <button id="toggleTranscriptBtn" class="btn-chip" type="button">దాచు / చూపు</button>
+                        <!-- Live Camera & Image Preview Area -->
+                        <div id="cameraModal" class="camera-box hidden">
+                            <div id="cameraPermissionView" class="perm-note hidden">
+                                <p id="cameraReasonText"></p>
+                                <button id="allowCameraBtn" class="btn-chip" type="button">📷 కెమెరా అనుమతించు</button>
+                            </div>
+                            <div id="cameraPreviewView" class="hidden">
+                                <div class="camera-frame">
+                                    <video id="cameraVideo" autoplay playsinline muted></video>
+                                    <img id="capturedPreviewImg" class="hidden" alt="Selected leaf">
+                                    <div class="leaf-guide-box"></div>
+                                    <canvas id="cameraCanvas" class="hidden"></canvas>
+                                </div>
+                                <div id="uploadSizeInfo" class="upload-meta hidden"></div>
+                                <div id="uploadProgressWrap" class="upload-progress hidden">
+                                    <div id="uploadProgressBar" class="upload-progress-fill"></div>
+                                </div>
+                                <div class="dual-action-row" style="margin-top:10px;">
+                                    <button id="capturePhotoBtn" class="btn-action-primary" type="button">📸 ఫోటో తీయండి</button>
+                                    <button id="retakePhotoBtn" class="btn-action-secondary hidden" type="button">↩️ మళ్ళీ తీయండి</button>
+                                    <button id="confirmPhotoBtn" class="btn-action-primary hidden" type="button">🔍 పంట పరీక్షించు</button>
+                                    <button id="cancelUploadBtn" class="btn-danger-pill hidden" type="button">✕ ఆపు</button>
+                                    <button id="closeCameraBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
+                                </div>
+                            </div>
+                            <div id="cameraResultView" class="hidden">
+                                <div id="diagnosisSummaryBox" class="diag-box"></div>
+                            </div>
+                        </div>
                     </div>
-                </div>
-                <div id="transcriptList" class="transcript-list"></div>
-            </div>
 
-            <!-- Offline / Fallback Text Input -->
-            <div id="offlineInputBar" class="offline-input-bar hidden">
-                <input id="offlineTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి (ఉదా: మిరప ఆకుపై పసుపు మచ్చలు)..." autocomplete="off">
-                <button id="offlineSendBtn" class="ctrl-btn secondary" type="button">పంపు</button>
-            </div>
+                    <!-- Unified Diagnosis Result Panel -->
+                    <aside id="visualContextPanel" class="android-card result-card hidden" aria-label="పంట నిర్ధారణ మరియు చికిత్స">
+                        <div class="card-header">
+                            <span id="ctxCropDisease" class="ctx-title">పంట పరీక్ష ఫలితం</span>
+                            <div style="display:flex;gap:6px;">
+                                <button id="readAloudBtn" class="btn-chip" type="button">🔊 వినిపించు</button>
+                                <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
+                            </div>
+                        </div>
+                        <div class="ctx-meta-row">
+                            <span id="ctxHealthBadge" class="ctx-badge">-</span>
+                            <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
+                            <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
+                            <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
+                        </div>
+                        <div id="ctxPlainSummary" class="ctx-plain-summary"></div>
+                        <div id="ctxCropCandidates" class="ctx-candidates hidden"></div>
+                        <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
+                        <p id="ctxUncertaintyNote" class="ctx-warning hidden"></p>
+                        <p id="ctxSymptoms" class="ctx-symptoms"></p>
+                        <p id="ctxCause" class="ctx-cause hidden"></p>
+                        <div id="ctxOtherDiagnoses" class="ctx-other hidden"></div>
+                        <div id="ctxSmartQuestions" class="ctx-questions hidden"></div>
+                        <details id="ctxScientificDetails" class="ctx-scientific-details">
+                            <summary>🔬 శాస్త్రీయ వివరాలు (Scientific Details)</summary>
+                            <p id="ctxScientificText" style="margin-top:4px;"></p>
+                        </details>
 
-            <!-- Main Call Controls -->
-            <div class="controls-bar">
-                <button id="startCallBtn" class="ctrl-btn primary" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
-                <button id="muteBtn" class="ctrl-btn secondary hidden" type="button">🔇 మ్యూట్</button>
-                <button id="cameraBtn" class="ctrl-btn secondary" type="button">📷 ఆకు ఫోటో</button>
-                <button id="advisoryBtn" class="ctrl-btn secondary" type="button">🌾 పంట సలహాలు</button>
-                <button id="historyBtn" class="ctrl-btn secondary" type="button">🕒 చరిత్ర</button>
-                <button id="endCallBtn" class="ctrl-btn danger hidden" type="button">📞 కాల్ ముగించు</button>
-            </div>
-        </section>
-    </div>
+                        <div id="ctxUnifiedSections" class="ctx-unified">
+                            <div class="ctx-section-block">
+                                <h4>🌱 సేంద్రియ మందులు / సహజ నివారణ పద్ధతులు</h4>
+                                <ul id="ctxOrganicList" class="ctx-list"></ul>
+                            </div>
+                            <div class="ctx-section-block">
+                                <h4>🧪 రసాయన మందులు</h4>
+                                <ul id="ctxChemicalList" class="ctx-list"></ul>
+                            </div>
+                            <div class="ctx-section-block">
+                                <h4>🛡️ నివారణ చర్యలు</h4>
+                                <ul id="ctxPreventionList" class="ctx-list"></ul>
+                            </div>
+                            <div class="ctx-section-block">
+                                <h4>🎥 ఈ వ్యాధికి సంబంధించిన వీడియోలు చూడండి</h4>
+                                <div id="ctxVideoList" class="ctx-video-list"></div>
+                            </div>
+                        </div>
 
-    <!-- Integrated Crop Camera Panel (keeps 3D avatar visible) -->
-    <div id="cameraModal" class="modal-overlay camera-side-overlay hidden" role="dialog" aria-modal="true" aria-label="పంట ఆకు కెమెరా">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3>📷 పంట ఆకు పరీక్ష (CropDoc)</h3>
-                <button id="closeCameraBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
-            </div>
+                        <div class="ctx-tabs" style="margin-top:6px;">
+                            <button class="ctx-tab" data-tab="lifecycle" type="button">🌾 పూర్తి సలహాలు</button>
+                            <button class="ctx-tab" data-tab="nextcrop" type="button">🔄 తర్వాత పంట</button>
+                        </div>
+                        <div id="ctxAdvisoryBody" class="hidden"></div>
 
-            <!-- Step 1: Explain & Ask Permission -->
-            <div id="cameraPermissionView">
-                <p id="cameraReasonText" style="line-height: 1.55; margin-bottom: 14px;"></p>
-                <div class="modal-actions">
-                    <button id="allowCameraBtn" class="ctrl-btn primary" type="button">📷 కెమెరా తెరవండి</button>
-                    <button id="galleryFallbackBtn" class="ctrl-btn secondary" type="button">🖼️ గ్యాలరీ ఫోటో</button>
-                    <input id="galleryFileInput" type="file" accept="image/*" class="hidden">
-                </div>
-            </div>
+                        <div class="ctx-footer-actions">
+                            <button id="saveDiagnosisBtn" class="btn-action-primary" type="button">💾 నివేదిక సేవ్ చేయి</button>
+                        </div>
+                    </aside>
+                </section>
 
-            <!-- Step 2: Live Camera & Confirmation -->
-            <div id="cameraPreviewView" class="hidden">
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 8px;">
-                    ఆకును గ్రీన్ బాక్స్ మధ్యలో స్పష్టమైన వెలుతురులో ఉంచండి.
-                </p>
-                <div class="camera-frame">
-                    <video id="cameraVideo" autoplay playsinline muted></video>
-                    <img id="capturedPreviewImg" class="hidden" alt="Captured leaf">
-                    <div class="leaf-guide-box"></div>
-                    <canvas id="cameraCanvas" class="hidden"></canvas>
-                </div>
-                <div id="uploadSizeInfo" class="upload-meta hidden"></div>
-                <div id="uploadProgressWrap" class="upload-progress hidden">
-                    <div id="uploadProgressBar" class="upload-progress-fill"></div>
-                </div>
-                <div class="modal-actions" style="margin-top: 12px;">
-                    <button id="capturePhotoBtn" class="ctrl-btn primary" type="button">📸 ఫోటో తీయండి</button>
-                    <button id="retakePhotoBtn" class="ctrl-btn secondary hidden" type="button">↩️ మళ్ళీ తీయండి</button>
-                    <button id="confirmPhotoBtn" class="ctrl-btn primary hidden" type="button">✅ నిర్ధారించి పరీక్షించు</button>
-                    <button id="cancelUploadBtn" class="ctrl-btn danger hidden" type="button">✕ అప్‌లోడ్ ఆపు</button>
-                </div>
-            </div>
+                <!-- TAB 3: FARMER HISTORY -->
+                <section id="tabHistory" class="tab-view hidden">
+                    <div class="android-card">
+                        <div class="card-header">
+                            <span>🕒 నా పంట నిర్ధారణ చరిత్ర</span>
+                            <button id="refreshHistoryBtn" class="btn-chip" type="button">🔄 రిఫ్రెష్</button>
+                        </div>
+                        <div id="historyModalList" class="history-modal-list"></div>
+                    </div>
+                </section>
 
-            <!-- Step 3: Diagnosis Summary -->
-            <div id="cameraResultView" class="hidden">
-                <div id="diagnosisSummaryBox" class="diag-box"></div>
-                <div class="modal-actions" style="margin-top: 12px;">
-                    <button id="doneCameraBtn" class="ctrl-btn primary" type="button">🎙️ సంభాషణకు తిరిగి వెళ్ళండి</button>
-                </div>
-            </div>
+                <!-- TAB 4: FARMER PROFILE & SETTINGS -->
+                <section id="tabProfile" class="tab-view hidden">
+                    <div class="android-card">
+                        <div class="card-header">
+                            <span>👤 రైతు పంట ప్రొఫైల్ & సెట్టింగ్స్</span>
+                        </div>
+                        <div class="profile-form">
+                            <label>ప్రస్తుత పంట <input id="profCrop" placeholder="ఉదా: మిరప, వరి, టమాటా"></label>
+                            <label>నేల రకం <input id="profSoil" placeholder="ఉదా: ఎర్ర నేల, నల్లరేగడి"></label>
+                            <label>నీటి పారుదల <input id="profIrrigation" placeholder="ఉదా: డ్రిప్, కాలువ"></label>
+                            <label>ప్రాంతం / జిల్లా <input id="profDistrict" placeholder="ఉదా: గుంటూరు"></label>
+                            <button id="saveProfileBtn" class="btn-action-primary" type="button">💾 ప్రొఫైల్ సేవ్ చేయి</button>
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <strong>📶 తక్కువ డేటా మోడ్ (Low Data)</strong>
+                                <div class="setting-sub">గ్రామీణ 2G/3G నెట్‌వర్క్‌లలో డేటా ఆదా చేస్తుంది</div>
+                            </div>
+                            <button id="lowDataToggleBtn" class="btn-chip" type="button">ఆఫ్</button>
+                        </div>
+                        <div class="setting-row">
+                            <div>
+                                <strong>🎤 మైక్రోఫోన్ స్థితి</strong>
+                                <div id="micPermBadge" class="setting-sub">సిద్ధం</div>
+                            </div>
+                            <a href="/cropdoc" class="btn-chip" style="text-decoration:none;">🌿 CropDoc Classic</a>
+                        </div>
+                    </div>
+                </section>
+            </main>
         </div>
-    </div>
 
-    <!-- Farmer Diagnosis History Modal -->
-    <div id="historyModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="రైతు పంట నిర్ధారణ చరిత్ర">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3>🕒 నా పంట నిర్ధారణ చరిత్ర</h3>
-                <button id="closeHistoryBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
-            </div>
-            <div id="historyModalList" class="history-modal-list"></div>
-        </div>
+        <!-- Android Bottom Navigation Bar -->
+        <nav class="bottom-nav" aria-label="ప్రధాన నావిగేషన్">
+            <button class="nav-item active" data-nav="home" type="button">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-label">హోమ్</span>
+            </button>
+            <button class="nav-item" data-nav="diagnosis" type="button">
+                <span class="nav-icon">🌿</span>
+                <span class="nav-label">పంట పరీక్ష</span>
+            </button>
+            <button class="nav-item" data-nav="history" type="button">
+                <span class="nav-icon">🕒</span>
+                <span class="nav-label">చరిత్ర</span>
+            </button>
+            <button class="nav-item" data-nav="profile" type="button">
+                <span class="nav-icon">👤</span>
+                <span class="nav-label">ప్రొఫైల్</span>
+            </button>
+        </nav>
     </div>
 
     <!-- Offline CropDoc Engine -->
@@ -224,7 +271,7 @@
     <script src="/static/js/offline.js?v=13" defer></script>
 
     <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=11"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=13"></script>
 
     <script>
         if ('serviceWorker' in navigator) {

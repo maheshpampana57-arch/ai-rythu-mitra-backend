@@ -12,9 +12,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=5';
-import { EmotionEngine } from '/static/js/emotion-engine.js?v=5';
-import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=5';
+import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=12';
+import { EmotionEngine } from '/static/js/emotion-engine.js?v=12';
+import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=12';
 
 const STATE_CLIP_MAP = {
     idle: 'Idle',
@@ -162,12 +162,12 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Move avatar slightly downward into vertical center with generous headroom
-        const targetY = this._modelBox.min.y + size.y * 0.67;
-        const distance = aspect < 0.75 ? size.y * 1.24 : size.y * 1.15;
-        const lookY = aspect < 0.75 ? targetY + 0.04 : targetY + 0.07;
+        // Head -> Shoulders -> Chest framing (no full body, full head + hair + shoulders visible)
+        const targetY = this._modelBox.min.y + size.y * 0.79;
+        const distance = aspect < 0.75 ? size.y * 0.64 : size.y * 0.62;
+        const lookY = targetY + 0.04;
 
-        this.camera.position.set(center.x, targetY + 0.08, center.z + Math.max(1.32, distance));
+        this.camera.position.set(center.x, targetY + 0.05, center.z + Math.max(0.86, distance));
         this.camera.lookAt(center.x, lookY, center.z);
     }
 

@@ -95,7 +95,7 @@ class CropDiagnosisEngine:
         is_dark = brightness < 55.0
         partially_damaged = (brown_px + yellow_px) > 0.12
 
-        # Non-plant or pitch-black unusable images halt at Stage 1
+        # Non-plant, selfie, or pitch-black unusable images halt at Stage 1
         if brightness < 8.0 and std_val < 5.0:
             return {
                 "stage": 1,
@@ -109,7 +109,21 @@ class CropDiagnosisEngine:
                 "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
             }
 
-        if (blue_px > 0.45 and plant_signal < 0.08) or (plant_signal < 0.03 and std_val < 12.0):
+        # Reject images with almost no chlorophyll/foliage green (e.g. human selfies, walls, blue sky, objects)
+        if green_px < 0.04 and yellow_px < 0.08:
+            return {
+                "stage": 1,
+                "plant_present": False,
+                "usable_for_crop_id": False,
+                "quality_label": "Very Low",
+                "is_blurry": is_blurry,
+                "is_dark": is_dark,
+                "partially_damaged": False,
+                "reason_te": "ఈ ఫోటోలో పంట లేదా ఆకు స్పష్టంగా కనిపించడం లేదు. దయచేసి పంట ఆకును దగ్గరగా ఫోటో తీయండి.",
+                "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2), "green": round(green_px, 3)},
+            }
+
+        if (blue_px > 0.45 and plant_signal < 0.08) or (plant_signal < 0.04 and std_val < 12.0):
             return {
                 "stage": 1,
                 "plant_present": False,
@@ -186,7 +200,7 @@ class CropDiagnosisEngine:
         }
 
     def _stage2_identify_crop_local(self, features: Dict[str, float], crop_hint: str = "") -> Dict[str, Any]:
-        """Stage 2 (Offline/Local): Identify crop candidates before disease diagnosis."""
+        """Stage 2 (Offline/Local): Never default to Tomato when no crop classifier or hint is present."""
         hint = (crop_hint or "").strip()
         if hint:
             return {
@@ -196,17 +210,17 @@ class CropDiagnosisEngine:
                 "crop_candidates": [{"crop": hint, "crop_te": CROP_TELUGU_NAMES.get(hint, hint), "confidence_percent": 90.0}],
             }
 
-        # Without a trained crop classifier or farmer hint, honestly present plausible crops
-        candidates = [
-            {"crop": "Tomato", "crop_te": "టమాటా", "confidence_percent": 42.0},
-            {"crop": "Chilli", "crop_te": "మిరప", "confidence_percent": 34.0},
-            {"crop": "Potato", "crop_te": "బంగాళాదుంప", "confidence_percent": 24.0},
-        ]
+        # Honest Unknown result instead of forcing Tomato!
         return {
-            "identified_crop": candidates[0]["crop"],
-            "crop_te": candidates[0]["crop_te"],
+            "identified_crop": "Unknown",
+            "crop_te": "తెలియని పంట",
             "crop_confirmed": False,
-            "crop_candidates": candidates,
+            "crop_candidates": [
+                {"crop": "Rice / Paddy", "crop_te": "వరి", "confidence_percent": 0.0},
+                {"crop": "Chilli", "crop_te": "మిరప", "confidence_percent": 0.0},
+                {"crop": "Tomato", "crop_te": "టమాటా", "confidence_percent": 0.0},
+                {"crop": "Cotton", "crop_te": "పత్తి", "confidence_percent": 0.0},
+            ],
         }
 
     def _stage3_diagnose_constrained(
@@ -221,6 +235,29 @@ class CropDiagnosisEngine:
     ) -> Dict[str, Any]:
         """Stage 3: Rank diseases constrained to the identified crop."""
         crop_lower = (crop or "").lower()
+        if crop_lower in ("", "unknown"):
+            has_spots = features["brown"] > 0.04 or features["yellow"] > 0.06
+            return {
+                "engine": "local_crop_unknown",
+                "mode": "offline",
+                "diagnosis_state": "unknown_crop",
+                "crop_health": "Unable to determine",
+                "uncertain": True,
+                "class_name": "Unknown___Crop_Unidentified",
+                "crop": "Unknown",
+                "disease": "పంట గుర్తించబడలేదు",
+                "confidence": 0.0,
+                "confidence_percent": 0.0,
+                "confidence_level": "Uncertain",
+                "severity": "Unknown",
+                "is_healthy": False,
+                "symptoms": "ఈ ఫోటోలో పంటను ఖచ్చితంగా గుర్తించలేకపోతున్నాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి లేదా కింది పంటలలో మీ పంటను ఎంచుకోండి.",
+                "cause": "లోకల్ ఆఫ్‌లైన్ పంట వర్గీకరణ మోడల్ ఇంకా అందుబాటులో లేదు.",
+                "treatment": {"organic": [], "chemical": []},
+                "prevention": "దయచేసి పంట పేరును నిర్ధారించి, స్పష్టమైన ఆకు ఫోటోను పంపండి.",
+                "top_predictions": [],
+            }
+
         matching_indices = [
             idx for idx, cls in enumerate(self.class_names)
             if crop_lower in cls.lower() or (crop_lower == "chilli" and "pepper" in cls.lower())
@@ -345,7 +382,8 @@ class CropDiagnosisEngine:
                 f"Image quality from Stage 1: {quality['quality_label']} (blurry={quality['is_blurry']}, dark={quality['is_dark']}).\n"
                 f"Farmer crop hint: {crop_hint or 'None'}.\n"
                 "Follow this STRICT 2-step reasoning on the ACTUAL image:\n"
-                "1) Identify the CROP first (e.g., Rice / Paddy, Chilli, Tomato, Cotton, Groundnut, Maize, Potato, Brinjal, Banana, Mango, Turmeric). "
+                "0) FIRST check if the image is a plant/crop leaf. If it is a human selfie, person, wall, floor, or non-plant object, set diagnosis_state='non_leaf', identified_crop='Unknown', crop_health='Unable to determine', disease='పంట గుర్తించబడలేదు', confidence_percent=0.\n"
+                "1) Identify the CROP first (e.g., Rice / Paddy, Chilli, Tomato, Cotton, Groundnut, Maize, Potato, Brinjal, Banana, Mango, Turmeric). Do NOT default to Tomato if it is another crop or unclear.\n"
                 "Provide top 3 crop candidates with confidence_percent summing to ~100.\n"
                 "2) Constrained to that crop, identify the most likely disease, pest damage, nutrient deficiency, or Healthy status, plus up to 2 alternative diagnoses.\n"
                 "Never invent a disease if unclear; use 'Possible' / 'Uncertain' honestly.\n"
@@ -546,7 +584,9 @@ class CropDiagnosisEngine:
         )
 
         low_clarity_note = ""
-        if quality["quality_label"] in ("Low", "Very Low") and result.get("uncertain"):
+        if result.get("diagnosis_state") == "unknown_crop":
+            low_clarity_note = "ఈ ఫోటోలో పంటను ఖచ్చితంగా గుర్తించలేకపోతున్నాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి."
+        elif quality["quality_label"] in ("Low", "Very Low") and result.get("uncertain"):
             low_clarity_note = (
                 f"రైతన్నా, మీ ఫోటోలో {crop_te} మొక్క కనిపిస్తోంది. ఫోటో కొంచెం అస్పష్టంగా ఉన్నప్పటికీ, "
                 "కనిపిస్తున్న లక్షణాల ఆధారంగా కొన్ని సమస్యలను పరిశీలిస్తున్నాను. మరింత ఖచ్చితమైన నిర్ధారణ కోసం కింది ప్రశ్నలకు సమాధానం చెప్పండి లేదా దగ్గరగా ఫోటో తీయండి."
