@@ -653,6 +653,42 @@ html, body {
     font-family: inherit;
 }
 
+.ctx-unified {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.ctx-section-block {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(129, 199, 132, 0.22);
+}
+
+.ctx-section-block h4 {
+    font-size: 0.82rem;
+    color: var(--accent-gold);
+    margin-bottom: 5px;
+}
+
+/* Keep 3D Avatar visible on left while camera is open on desktop */
+@media (min-width: 769px) {
+    .camera-side-overlay {
+        left: 50%;
+        background: rgba(5, 12, 8, 0.55);
+        backdrop-filter: blur(4px);
+    }
+}
+
+@media (max-width: 768px) {
+    .camera-side-overlay {
+        top: 42dvh;
+        background: rgba(5, 12, 8, 0.72);
+        align-items: flex-start;
+    }
+}
+
 .ctx-compare {
     font-size: 0.76rem;
     padding: 5px 8px;

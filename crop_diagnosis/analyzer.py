@@ -547,7 +547,10 @@ class CropDiagnosisEngine:
 
         low_clarity_note = ""
         if quality["quality_label"] in ("Low", "Very Low") and result.get("uncertain"):
-            low_clarity_note = f"మీరు పంపిన ఫోటోలో {crop_te} మొక్క కనిపిస్తోంది. ఆకులపై లక్షణాలు ఉన్నప్పటికీ స్పష్టత తక్కువగా ఉంది — ఖచ్చితమైన నిర్ధారణ కోసం కింది ప్రశ్నలకు సమాధానం చెప్పండి లేదా మళ్ళీ ఫోటో తీయండి."
+            low_clarity_note = (
+                f"రైతన్నా, మీ ఫోటోలో {crop_te} మొక్క కనిపిస్తోంది. ఫోటో కొంచెం అస్పష్టంగా ఉన్నప్పటికీ, "
+                "కనిపిస్తున్న లక్షణాల ఆధారంగా కొన్ని సమస్యలను పరిశీలిస్తున్నాను. మరింత ఖచ్చితమైన నిర్ధారణ కోసం కింది ప్రశ్నలకు సమాధానం చెప్పండి లేదా దగ్గరగా ఫోటో తీయండి."
+            )
 
         result["uncertainty_message_te"] = low_clarity_note or (LOW_CONFIDENCE_MSG_TE if result.get("uncertain") else "")
         result["smart_questions_te"] = smart_qs

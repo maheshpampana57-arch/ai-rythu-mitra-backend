@@ -6,7 +6,7 @@
  * - Graceful offline fallbacks
  */
 
-const CACHE_NAME = 'rythu-mitra-v10';
+const CACHE_NAME = 'rythu-mitra-v11';
 const FONT_CACHE = 'cropdoc-fonts-v1';
 const MODEL_CACHE = 'cropdoc-models-v2';
 
@@ -16,7 +16,7 @@ const STATIC_ASSETS = [
     '/static/index.html',
     '/static/cropdoc.html',
     '/static/css/style.css',
-    '/static/css/rythu-mitra.css?v=10',
+    '/static/css/rythu-mitra.css?v=11',
     '/static/js/app-farmer.js',
     '/static/js/avatar-3d.js',
     '/static/js/emotion-engine.js',
@@ -25,7 +25,7 @@ const STATIC_ASSETS = [
     '/static/js/smart-upload.js',
     '/static/js/telugu-lipsync.js',
     '/static/js/voice-audio.js',
-    '/static/js/rythu-mitra-app.js?v=10',
+    '/static/js/rythu-mitra-app.js?v=11',
     '/static/js/offline.js',
     '/static/js/preprocess.js',
     '/static/js/storage.js',

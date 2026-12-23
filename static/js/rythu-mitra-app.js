@@ -3,10 +3,10 @@
  * Connects Three.js 3D Character + Web Audio Engine + Gemini Live WebSocket + CropDoc Camera.
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=10';
-import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=10';
-import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=10';
-import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=10';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=11';
+import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=11';
+import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=11';
+import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=11';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -216,7 +216,10 @@ class RythuMitraApp {
             ctxOtherDiagnoses: $('ctxOtherDiagnoses'),
             ctxSmartQuestions: $('ctxSmartQuestions'),
             ctxScientificText: $('ctxScientificText'),
-            ctxTreatmentList: $('ctxTreatmentList'),
+            ctxUnifiedSections: $('ctxUnifiedSections'),
+            ctxOrganicList: $('ctxOrganicList'),
+            ctxChemicalList: $('ctxChemicalList'),
+            ctxPreventionList: $('ctxPreventionList'),
             ctxVideoList: $('ctxVideoList'),
             ctxAdvisoryBody: $('ctxAdvisoryBody'),
             readAloudBtn: $('readAloudBtn'),
@@ -672,24 +675,42 @@ class RythuMitraApp {
         this.els.transcriptList.scrollTop = this.els.transcriptList.scrollHeight;
     }
 
-    // ─── Integrated Crop Camera Flow ───
-    openCameraModal(reason) {
+    // ─── Integrated Crop Camera Flow (Automatic Camera Opening) ───
+    async openCameraModal(reason) {
         this.pendingCameraReason = reason;
         this.els.cameraReasonText.textContent = reason;
         this.els.cameraModal.classList.remove('hidden');
-        this.els.cameraPermissionView.classList.remove('hidden');
-        this.els.cameraPreviewView.classList.add('hidden');
+        document.body.classList.add('has-context-panel');
         this.els.cameraResultView.classList.add('hidden');
         this.setAssistantState('camera_guidance');
+
+        // Automatically open the rear camera stream when entering diagnosis flow
+        await this._startCameraStream();
     }
 
     closeCameraModal() {
         this._stopCameraStream();
         this.els.cameraModal.classList.add('hidden');
+        if (this.els.visualContextPanel?.classList.contains('hidden')) {
+            document.body.classList.remove('has-context-panel');
+        }
         this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
     }
 
     async _startCameraStream() {
+        // Prevent duplicate camera streams
+        if (this.cameraStream) {
+            this.els.cameraPermissionView.classList.add('hidden');
+            this.els.cameraPreviewView.classList.remove('hidden');
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            this.els.cameraPermissionView.classList.remove('hidden');
+            this.els.cameraPreviewView.classList.add('hidden');
+            this.els.cameraReasonText.textContent =
+                'ఈ బ్రౌజర్‌లో ప్రత్యక్ష కెమెరా అందుబాటులో లేదు. దయచేసి గ్యాలరీ నుండి ఆకు ఫోటో ఎంచుకోండి.';
+            return;
+        }
         try {
             this.cameraStream = await navigator.mediaDevices.getUserMedia({
                 video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -708,7 +729,10 @@ class RythuMitraApp {
             this.els.confirmPhotoBtn.classList.add('hidden');
         } catch (err) {
             this.els.camPermBadge.textContent = '📷 కెమెరా: అనుమతి లేదు';
-            this.showNotice('కెమెరా అందుబాటులో లేదు. గ్యాలరీ నుండి ఫోటో ఎంచుకోండి.', 'warning');
+            this.els.cameraPermissionView.classList.remove('hidden');
+            this.els.cameraPreviewView.classList.add('hidden');
+            this.els.cameraReasonText.textContent =
+                'కెమెరా అనుమతి నిరాకరించబడింది లేదా కెమెరా అందుబాటులో లేదు. దయచేసి కెమెరా అనుమతించండి లేదా గ్యాలరీ ఫోటో ఉపయోగించండి.';
         }
     }
 
@@ -984,7 +1008,53 @@ class RythuMitraApp {
                 `Scientific Name: ${pred.scientific_name || 'N/A'} | Confidence: ${pred.confidence_percent ?? 0}%`;
         }
 
-        this._switchTreatmentTab('organic');
+        this._renderUnifiedTreatmentSections(pred);
+        this._loadReferenceVideos(pred.crop, pred.disease);
+        if (this.els.ctxUnifiedSections) this.els.ctxUnifiedSections.classList.remove('hidden');
+        if (this.els.ctxAdvisoryBody) this.els.ctxAdvisoryBody.classList.add('hidden');
+        document.querySelectorAll('.ctx-tab').forEach((b) => b.classList.remove('active'));
+    }
+
+    _renderUnifiedTreatmentSections(pred) {
+        const treatment = pred.treatment || {};
+        const isUncertain = Boolean(pred.uncertain) || Number(pred.confidence_percent ?? 0) < 55;
+
+        const fillList = (el, items) => {
+            if (!el) return;
+            el.innerHTML = '';
+            for (const txt of items) {
+                const li = document.createElement('li');
+                li.textContent = txt;
+                el.appendChild(li);
+            }
+        };
+
+        const orgItems = Array.isArray(treatment.organic) && treatment.organic.length > 0
+            ? [...treatment.organic]
+            : ['దెబ్బతిన్న ఆకులను తొలగించి పొలం శుభ్రంగా ఉంచండి (నివారణ & శానిటేషన్).'];
+        orgItems.push('ఇది పంట మరియు వ్యాధి దశను బట్టి ఉపయోగించే సహజ/నివారణ పద్ధతి. అవసరమైతే స్థానిక వ్యవసాయ అధికారి సలహా తీసుకోండి.');
+        fillList(this.els.ctxOrganicList, orgItems);
+
+        let chemItems = [];
+        if (isUncertain) {
+            chemItems.push(
+                'వ్యాధి నిర్ధారణ ఇంకా ఖచ్చితం కాలేదు కాబట్టి ఇప్పుడు రసాయన మందు సూచించబడదు. దయచేసి ముందుగా స్పష్టమైన ఫోటో తీయండి లేదా వ్యవసాయ అధికారి (AEO) సలహా తీసుకోండి.'
+            );
+        } else if (Array.isArray(treatment.chemical) && treatment.chemical.length > 0) {
+            chemItems = [...treatment.chemical];
+            chemItems.push('నమోదైన ఉత్పత్తి లేబుల్‌పై ఉన్న మోతాదు, వాడే విధానం మరియు కోతకు ముందు నిరీక్షణ కాలాన్ని (PHI) తప్పకుండా పరిశీలించండి.');
+            chemItems.push('అధికారుల సూచన లేకుండా వేర్వేరు మందులను కలపకండి.');
+        } else {
+            chemItems.push('ఈ పంట/వ్యాధికి ధృవీకరించిన రసాయన మందు వివరాలు లేవు. స్థానిక వ్యవసాయ అధికారిని సంప్రదించండి.');
+        }
+        fillList(this.els.ctxChemicalList, chemItems);
+
+        const prevItems = [];
+        if (pred.prevention) prevItems.push(pred.prevention);
+        if (pred.fertilizer) prevItems.push(`ఎరువుల సూచన: ${pred.fertilizer}`);
+        prevItems.push('మొక్కకు నీరు పెట్టేటప్పుడు ఆకులు ఎక్కువగా తడవకుండా మొదలుకు ఇవ్వండి.');
+        prevItems.push('పిచికారీ సమయంలో చేతి తొడుగులు మరియు మాస్క్ ధరించండి.');
+        fillList(this.els.ctxPreventionList, prevItems);
     }
 
     _readDiagnosisAloud() {
@@ -1040,62 +1110,22 @@ class RythuMitraApp {
             btn.classList.toggle('active', btn.dataset.tab === tab);
         });
 
-        const listEl = this.els.ctxTreatmentList;
-        const videoEl = this.els.ctxVideoList;
+        const unifiedEl = this.els.ctxUnifiedSections;
         const advEl = this.els.ctxAdvisoryBody;
-        listEl.classList.add('hidden');
-        videoEl.classList.add('hidden');
-        advEl?.classList.add('hidden');
-
-        if (tab === 'videos') {
-            videoEl.classList.remove('hidden');
-            await this._loadReferenceVideos(pred.crop, pred.disease);
-            return;
-        }
         if (tab === 'lifecycle') {
+            unifiedEl?.classList.add('hidden');
             advEl?.classList.remove('hidden');
             await this._loadCropLifecycle(pred.crop);
             return;
         }
         if (tab === 'nextcrop') {
+            unifiedEl?.classList.add('hidden');
             advEl?.classList.remove('hidden');
             this._renderNextCropPlanner(pred.crop);
             return;
         }
-
-        listEl.classList.remove('hidden');
-        listEl.innerHTML = '';
-        const treatment = pred.treatment || {};
-        const isUncertain = Boolean(pred.uncertain) || Number(pred.confidence_percent ?? 0) < 55;
-        let items = [];
-        if (tab === 'organic') {
-            items = Array.isArray(treatment.organic) ? [...treatment.organic] : [];
-            items.push('దెబ్బతిన్న ఆకులను తొలగించి పొలం శుభ్రంగా ఉంచండి (నివారణ & శానిటేషన్).');
-        } else if (tab === 'chemical') {
-            if (isUncertain) {
-                items.push('వ్యాధి నిర్ధారణ ఇంకా ఖచ్చితం కాలేదు కాబట్టి ఇప్పుడు రసాయన మందులు సూచించబడవు. దయచేసి ముందుగా స్పష్టమైన ఫోటో లేదా వ్యవసాయ అధికారి (AEO) సలహా తీసుకోండి.');
-            } else {
-                items = Array.isArray(treatment.chemical) ? [...treatment.chemical] : [];
-                items.push('నమోదైన ఉత్పత్తి లేబుల్‌పై ఉన్న మోతాదు, వాడే విధానం మరియు కోతకు ముందు నిరీక్షణ కాలాన్ని (PHI) తప్పకుండా పరిశీలించండి.');
-                items.push('ఒకేసారి అనేక మందులను అధికారుల సలహా లేకుండా కలపకండి.');
-            }
-        } else {
-            if (pred.prevention) items.push(pred.prevention);
-            if (pred.fertilizer) items.push(`ఎరువుల సూచన: ${pred.fertilizer}`);
-            items.push('పిచికారీ సమయంలో చేతి తొడుగులు మరియు మాస్క్ ధరించండి.');
-        }
-
-        if (items.length === 0) {
-            const li = document.createElement('li');
-            li.textContent = 'ఈ విభాగంలో సమాచారం లేదు. స్థానిక వ్యవసాయ అధికారిని సంప్రదించండి.';
-            listEl.appendChild(li);
-            return;
-        }
-        for (const item of items) {
-            const li = document.createElement('li');
-            li.textContent = item;
-            listEl.appendChild(li);
-        }
+        advEl?.classList.add('hidden');
+        unifiedEl?.classList.remove('hidden');
     }
 
     async _loadCropLifecycle(crop) {
@@ -1186,7 +1216,7 @@ class RythuMitraApp {
                 videoEl.appendChild(a);
             }
             if ((data.videos || []).length === 0 && !data.note_te) {
-                videoEl.textContent = 'సంబంధిత వీడియోలు అందుబాటులో లేవు.';
+                videoEl.textContent = 'ఈ సమస్యకు ప్రస్తుతం ధృవీకరించిన వీడియో అందుబాటులో లేదు.';
             }
         } catch {
             videoEl.textContent = 'వీడియోలు లోడ్ కాలేదు. ఇంటర్నెట్ కనెక్షన్ పరిశీలించండి.';
