@@ -1,0 +1,13 @@
+{
+  "appId": "com.rythumitra.ai",
+  "appName": "AI Rythu Mitra",
+  "webDir": "android_www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true,
+    "allowNavigation": ["localhost", "127.0.0.1", "*"]
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

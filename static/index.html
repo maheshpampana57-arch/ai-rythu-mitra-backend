@@ -16,6 +16,30 @@
     <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=12">
     <link rel="manifest" href="/static/manifest.json">
 
+    <script>
+        // Route relative /api, /predict, and /ws/voice to configurable backend when running inside Capacitor APK
+        (function () {
+            const isCapacitor = Boolean(window.Capacitor) || (window.location.hostname === 'localhost' && window.location.port !== '8000');
+            if (!isCapacitor) return;
+            const getBase = () => (localStorage.getItem('rythu_backend_url') || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+            const origFetch = window.fetch.bind(window);
+            window.fetch = (input, init) => {
+                if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/predict'))) {
+                    return origFetch(getBase() + input, init);
+                }
+                return origFetch(input, init);
+            };
+            const OrigWS = window.WebSocket;
+            window.WebSocket = function (url, protocols) {
+                if (typeof url === 'string' && url.includes('/ws/voice')) {
+                    const base = getBase().replace(/^http/, 'ws');
+                    url = base + '/ws/voice';
+                }
+                return protocols ? new OrigWS(url, protocols) : new OrigWS(url);
+            };
+        })();
+    </script>
+
     <script type="importmap">
     {
         "imports": {

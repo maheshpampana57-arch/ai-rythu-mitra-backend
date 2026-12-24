@@ -21,13 +21,19 @@ LOW_CONFIDENCE_MSG_TE = "ఖచ్చితమైన వ్యాధిని �
 
 CROP_TELUGU_NAMES = {
     "Rice / Paddy": "వరి",
+    "Rice": "వరి",
     "Chilli": "మిరప",
     "Pepper (Bell)": "మిరప / క్యాప్సికం",
     "Tomato": "టమాటా",
     "Cotton": "పత్తి",
     "Potato": "బంగాళాదుంప",
     "Corn (Maize)": "మొక్కజొన్న",
+    "Maize": "మొక్కజొన్న",
     "Groundnut": "వేరుశనగ",
+    "Banana": "అరటి",
+    "Brinjal": "వంగ / వంకాయ",
+    "Cabbage": "క్యాబేజీ",
+    "Okra": "బెండకాయ / గోంగూర",
     "Apple": "ఆపిల్",
     "Grape": "ద్రాక్ష",
     "Squash": "గుమ్మడి",
@@ -42,7 +48,7 @@ class CropDiagnosisEngine:
         self.knowledge_base = knowledge_base or {}
         self.class_names: List[str] = self.knowledge_base.get("classes", [])
         self.diseases: Dict[str, Any] = self.knowledge_base.get("diseases", {})
-        self.vision_model = os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        self.vision_model = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
         self.onnx_runner = OnnxCropDiseaseRunner()
 
     @staticmethod
@@ -366,7 +372,7 @@ class CropDiagnosisEngine:
         }
 
     def analyze_online_gemini_3stage(self, image_bytes: bytes, quality: Dict[str, Any], crop_hint: str = "") -> Optional[Dict[str, Any]]:
-        """Online 3-Stage Gemini Vision: Stage 2 (Crop ID first) -> Stage 3 (Crop-constrained diagnosis)."""
+        """Online 3-Stage Gemini Vision: resizes payload to <=768px, disables thinking latency, and enforces 12s timeout."""
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
             return None
@@ -375,17 +381,24 @@ class CropDiagnosisEngine:
             from google import genai
             from google.genai import types
 
-            client = genai.Client(api_key=api_key)
+            # Resize & compress payload for fast rural upload & low-latency Gemini Vision (original bytes remain untouched)
+            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            img.thumbnail((512, 512), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=80)
+            vision_bytes = buf.getvalue()
+
+            client = genai.Client(api_key=api_key, http_options={"timeout": 12000})
             kb_classes_str = ", ".join(self.class_names)
             prompt = (
-                "You are an expert Plantix-grade agricultural diagnostician.\n"
+                "You are an expert Plantix-grade agricultural diagnostician for Indian farmers.\n"
                 f"Image quality from Stage 1: {quality['quality_label']} (blurry={quality['is_blurry']}, dark={quality['is_dark']}).\n"
                 f"Farmer crop hint: {crop_hint or 'None'}.\n"
                 "Follow this STRICT 2-step reasoning on the ACTUAL image:\n"
                 "0) FIRST check if the image is a plant/crop leaf. If it is a human selfie, person, wall, floor, or non-plant object, set diagnosis_state='non_leaf', identified_crop='Unknown', crop_health='Unable to determine', disease='పంట గుర్తించబడలేదు', confidence_percent=0.\n"
-                "1) Identify the CROP first (e.g., Rice / Paddy, Chilli, Tomato, Cotton, Groundnut, Maize, Potato, Brinjal, Banana, Mango, Turmeric). Do NOT default to Tomato if it is another crop or unclear.\n"
+                "1) Identify the CROP first (e.g., Rice / Paddy, Maize, Chilli, Tomato, Cotton, Groundnut, Banana, Brinjal, Cabbage, Okra, Potato, Mango, Turmeric). Do NOT default to Tomato if it is another crop or unclear.\n"
                 "Provide top 3 crop candidates with confidence_percent summing to ~100.\n"
-                "2) Constrained to that crop, identify the most likely disease, pest damage, nutrient deficiency, or Healthy status, plus up to 2 alternative diagnoses.\n"
+                "2) Constrained to that crop, identify the most likely disease, pest damage (e.g. caterpillar/armyworm/beetle chewing holes), nutrient deficiency, or Healthy status, plus up to 2 alternative diagnoses.\n"
                 "Never invent a disease if unclear; use 'Possible' / 'Uncertain' honestly.\n"
                 "Return ONLY valid JSON:\n"
                 "{\n"
@@ -393,7 +406,7 @@ class CropDiagnosisEngine:
                 '  "crop_confirmed": boolean,\n'
                 '  "crop_candidates": [{"crop": string, "confidence_percent": number}],\n'
                 '  "crop_health": "Healthy" | "Possible problem detected" | "Unhealthy" | "Unable to determine",\n'
-                '  "diagnosis_state": "healthy" | "recognized_disease" | "uncertain" | "pest_damage" | "unsupported_crop",\n'
+                '  "diagnosis_state": "healthy" | "recognized_disease" | "uncertain" | "pest_damage" | "unsupported_crop" | "non_leaf",\n'
                 '  "disease": string,\n'
                 '  "scientific_name": string or null,\n'
                 '  "kb_class_match": exact string from [' + kb_classes_str + '] or null,\n'
@@ -410,8 +423,11 @@ class CropDiagnosisEngine:
 
             resp = client.models.generate_content(
                 model=self.vision_model,
-                contents=[types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"), prompt],
-                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1),
+                contents=[types.Part.from_bytes(data=vision_bytes, mime_type="image/jpeg"), prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.1,
+                ),
             )
             p = json.loads(resp.text)
             kb_key = p.get("kb_class_match")

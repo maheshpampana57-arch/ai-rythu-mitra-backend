@@ -49,3 +49,10 @@ yarn-error.log
 *.h5
 *.keras
 model.json
+.venv/
+data/
+android/app/build/
+android/.gradle/
+android/local.properties
+android_www/
+*.apk

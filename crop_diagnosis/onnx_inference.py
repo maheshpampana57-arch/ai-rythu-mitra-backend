@@ -8,6 +8,7 @@ if trained `.onnx` artifacts are not yet available.
 import io
 import json
 import os
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +35,10 @@ class OnnxCropDiseaseRunner:
 
     def _try_load(self) -> None:
         try:
+            if sys.platform == "win32":
+                scripts_dir = os.path.join(sys.prefix, "Scripts")
+                if os.path.isdir(scripts_dir):
+                    os.add_dll_directory(scripts_dir)
             import onnxruntime as ort
             self.ort_available = True
         except ImportError:

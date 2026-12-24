@@ -482,11 +482,50 @@ class RythuMitraApp {
 
         if (!navigator.onLine) {
             this.setAssistantState('idle');
-            this.showNotice('ప్రస్తుతం ఇంటర్నెట్ లేదు. ఆఫ్‌లైన్ లోకల్ మోడ్‌లో టెక్స్ట్ లేదా కెమెరా వాడండి.', 'warning');
+            this._startOfflineVoiceOrTextFallback();
             return;
         }
 
         this._connectWebSocket();
+    }
+
+    _startOfflineVoiceOrTextFallback() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+            this.showNotice(
+                'ఆఫ్‌లైన్ మోడ్: లోకల్ తెలుగు టెక్స్ట్ మరియు కెమెరా పరీక్ష అందుబాటులో ఉన్నాయి (ఈ బ్రౌజర్‌లో ఆఫ్‌లైన్ తెలుగు ASR లేదు).',
+                'info'
+            );
+            this.els.offlineInputBar?.classList.remove('hidden');
+            return;
+        }
+
+        try {
+            const rec = new SR();
+            rec.lang = 'te-IN';
+            rec.interimResults = false;
+            rec.maxAlternatives = 1;
+            rec.onstart = () => this.setAssistantState('listening');
+            rec.onresult = (ev) => {
+                const spoken = ev.results?.[0]?.[0]?.transcript?.trim();
+                if (spoken) {
+                    this.els.offlineTextInput.value = spoken;
+                    this._sendFallbackText();
+                }
+            };
+            rec.onerror = () => {
+                this.setAssistantState('idle');
+                this.showNotice('ఆఫ్‌లైన్ వాయిస్ గుర్తింపు అందుబాటులో లేదు — దయచేసి తెలుగు టెక్స్ట్ ఉపయోగించండి.', 'info');
+            };
+            rec.onend = () => {
+                if (this.currentState === 'listening') this.setAssistantState('idle');
+            };
+            this._offlineRec = rec;
+            rec.start();
+            this.showNotice('ఆఫ్‌లైన్ మోడ్: తెలుగులో మాట్లాడండి లేదా టైప్ చేయండి.', 'info');
+        } catch {
+            this.showNotice('ఆఫ్‌లైన్ మోడ్: తెలుగు టెక్స్ట్ మరియు కెమెరా ఉపయోగించండి.', 'info');
+        }
     }
 
     _connectWebSocket() {
@@ -596,6 +635,10 @@ class RythuMitraApp {
 
     endConversation() {
         this.isCallActive = false;
+        if (this._offlineRec) {
+            try { this._offlineRec.stop(); } catch {}
+            this._offlineRec = null;
+        }
         clearInterval(this.heartbeatTimer);
         if (this.ws) {
             try {

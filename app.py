@@ -7,6 +7,7 @@ Serves static frontend + provides /predict API endpoint.
 import os
 import json
 import io
+import asyncio
 import numpy as np
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
@@ -287,14 +288,28 @@ async def predict(
     current_model = load_model()
 
     try:
-        pipeline_out = diagnosis_engine.run_three_stage_diagnosis(
-            image_bytes=image_bytes,
-            crop_hint=crop_hint,
-            online_verify=online_verify,
-            keras_model=current_model,
-            preprocess_fn=preprocess_image,
-            model_to_kb_map=MODEL_TO_KB_MAP,
-        )
+        try:
+            pipeline_out = await asyncio.wait_for(
+                asyncio.to_thread(
+                    diagnosis_engine.run_three_stage_diagnosis,
+                    image_bytes=image_bytes,
+                    crop_hint=crop_hint,
+                    online_verify=online_verify,
+                    keras_model=current_model,
+                    preprocess_fn=preprocess_image,
+                    model_to_kb_map=MODEL_TO_KB_MAP,
+                ),
+                timeout=16.0,
+            )
+        except asyncio.TimeoutError:
+            pipeline_out = diagnosis_engine.run_three_stage_diagnosis(
+                image_bytes=image_bytes,
+                crop_hint=crop_hint,
+                online_verify=False,
+                keras_model=current_model,
+                preprocess_fn=preprocess_image,
+                model_to_kb_map=MODEL_TO_KB_MAP,
+            )
         result = pipeline_out["prediction"]
         quality = pipeline_out["image_quality"]
         crop_id = pipeline_out["crop_identification"]

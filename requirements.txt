@@ -6,6 +6,9 @@ python-multipart>=0.0.9
 google-genai>=1.0.0
 python-dotenv>=1.0.1
 websockets>=12.0
+onnxruntime>=1.18.0
+msvc-runtime>=14.40.0; sys_platform == "win32"
+scikit-learn>=1.5.0
 # Optional for full TensorFlow server-side Keras inference (Python <= 3.11):
 # tensorflow-cpu==2.15.0
 # tensorflowjs==4.13.0
