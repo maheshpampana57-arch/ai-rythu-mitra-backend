@@ -7,7 +7,15 @@ import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=12';
 import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=12';
 import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=12';
 import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=12';
-import { isOnDeviceOnnxAvailable, getOnDeviceModelStatus, runOnDeviceDiagnosis } from '/static/js/ondevice-onnx.js?v=12';
+import {
+    isOnDeviceOnnxAvailable,
+    getOnDeviceModelStatus,
+    runOnDeviceDiagnosis,
+    registerNativeTtsListener,
+    speakTeluguNative,
+    stopSpeakingNative,
+    answerOfflineTeluguQuery,
+} from '/static/js/ondevice-onnx.js?v=12';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -136,6 +144,7 @@ class RythuMitraApp {
         });
 
         this._startWaveformLoop();
+        this._initNativeOnDeviceBridge();
         await this._checkVoiceStatus();
 
         // Add initial greeting if transcript is empty
@@ -338,6 +347,29 @@ class RythuMitraApp {
         if (tabName === 'profile') this._loadProfile();
     }
 
+    _initNativeOnDeviceBridge() {
+        this.onDeviceStatus = { available: isOnDeviceOnnxAvailable(), loaded: false, teluguTtsSupported: false };
+        if (!this.onDeviceStatus.available) return;
+
+        getOnDeviceModelStatus().then((st) => {
+            this.onDeviceStatus = st;
+            this._updateNetworkBadge();
+        });
+
+        registerNativeTtsListener((ev) => {
+            if (!ev) return;
+            if (ev.type === 'start') {
+                this.setAssistantState('speaking');
+                this.avatar?.setSpeechAmplitude(0.5, 0.25);
+            } else if (ev.type === 'range') {
+                this.avatar?.setSpeechAmplitude(0.58, 0.35);
+            } else if (ev.type === 'done' || ev.type === 'error') {
+                this.avatar?.setSpeechAmplitude(0, 0);
+                this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
+            }
+        });
+    }
+
     async _checkVoiceStatus() {
         if (!navigator.onLine) {
             this.providerStatus = { ready: false, has_api_key: false };
@@ -415,6 +447,24 @@ class RythuMitraApp {
 
     _updateNetworkBadge() {
         const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.els.networkBadge.className = 'conn-pill';
+            this.els.networkBadge.textContent = '● లైవ్ వాయిస్';
+            this.els.offlineInputBar.classList.add('hidden');
+            return;
+        }
+        if (this.onDeviceStatus?.available) {
+            if (mode === NETWORK_MODES.ONLINE && this.providerStatus.ready) {
+                this.els.networkBadge.className = 'conn-pill';
+                this.els.networkBadge.textContent = '● ఆన్‌లైన్ + లోకల్ AI';
+                this.els.offlineInputBar.classList.add('hidden');
+            } else {
+                this.els.networkBadge.className = this.onDeviceStatus.loaded ? 'conn-pill' : 'conn-pill lowdata';
+                this.els.networkBadge.textContent = this.onDeviceStatus.loaded ? '📱 లోకల్ AI సిద్ధం' : '⏳ లోకల్ AI లోడ్...';
+                this.els.offlineInputBar.classList.remove('hidden');
+            }
+            return;
+        }
         if (mode === NETWORK_MODES.OFFLINE || !this.isOnline) {
             this.els.networkBadge.className = 'conn-pill offline';
             this.els.networkBadge.textContent = '● ఆఫ్‌లైన్';
@@ -427,18 +477,13 @@ class RythuMitraApp {
             this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
-
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.els.networkBadge.className = 'conn-pill';
-            this.els.networkBadge.textContent = '● లైవ్ వాయిస్';
-            this.els.offlineInputBar.classList.add('hidden');
-        } else if (this.providerStatus.ready) {
+        if (this.providerStatus.ready) {
             this.els.networkBadge.className = 'conn-pill';
             this.els.networkBadge.textContent = '● ఆన్‌లైన్';
             this.els.offlineInputBar.classList.add('hidden');
         } else {
-            this.els.networkBadge.className = 'conn-pill warning';
-            this.els.networkBadge.textContent = '● API కీ అవసరం';
+            this.els.networkBadge.className = 'conn-pill offline';
+            this.els.networkBadge.textContent = '● లోకల్ మోడ్';
             this.els.offlineInputBar.classList.remove('hidden');
         }
     }
@@ -481,7 +526,7 @@ class RythuMitraApp {
         this.els.endCallBtn.classList.remove('hidden');
         this.els.muteBtn.textContent = '🔇 మ్యూట్';
 
-        if (!navigator.onLine) {
+        if (!navigator.onLine || !this.providerStatus.ready) {
             this.setAssistantState('idle');
             this._startOfflineVoiceOrTextFallback();
             return;
@@ -651,6 +696,7 @@ class RythuMitraApp {
             this.ws = null;
         }
         this.audio?.stop();
+        stopSpeakingNative();
         this.setAssistantState('idle');
         this._updateNetworkBadge();
 
@@ -678,33 +724,46 @@ class RythuMitraApp {
             return;
         }
 
-        // Honest local rule-based fallback
+        // Honest local rule-based fallback (try backend if online & ready, else pure on-device Telugu Q&A)
         this.setAssistantState('thinking');
-        try {
-            const res = await fetch('/api/voice/offline-reply', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text }),
-            });
-            if (res.ok) {
-                const data = await res.json();
-                this.appendTranscript('assistant', data.telugu_text);
-                this._speakLocalFallback(data.telugu_text);
-                if (data.open_camera_suggested) {
-                    this.openCameraModal(data.telugu_text);
+        if (navigator.onLine && this.providerStatus.ready) {
+            try {
+                const res = await fetch('/api/voice/offline-reply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text }),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    this.appendTranscript('assistant', data.telugu_text);
+                    this._speakLocalFallback(data.telugu_text);
+                    if (data.open_camera_suggested) {
+                        this.openCameraModal(data.telugu_text);
+                    }
+                    return;
                 }
-                return;
-            }
-        } catch {
-            // Pure browser offline fallback if backend unreachable
+            } catch { /* fall through to on-device Q&A */ }
         }
-        const localMsg =
-            'ప్రస్తుతం ఆఫ్‌లైన్ మోడ్‌లో ఉన్నాము. దయచేసి కెమెరా బటన్ నొక్కి ఆకు ఫోటో తీయండి — లోకల్ CropDoc మోడల్‌తో పరీక్షిస్తాను.';
-        this.appendTranscript('assistant', localMsg);
-        this._speakLocalFallback(localMsg);
+        const localAns = answerOfflineTeluguQuery(text);
+        this.appendTranscript('assistant', localAns.telugu_text);
+        this._speakLocalFallback(localAns.telugu_text);
+        if (localAns.suggest_camera) {
+            this.openCameraModal(localAns.telugu_text);
+        }
     }
 
-    _speakLocalFallback(teluguText) {
+    async _speakLocalFallback(teluguText) {
+        if (!teluguText) {
+            this.setAssistantState('idle');
+            return;
+        }
+        this.avatar?.applyConversationalTurn(teluguText, 'speaking');
+
+        if (isOnDeviceOnnxAvailable()) {
+            const res = await speakTeluguNative(teluguText);
+            if (res?.spoken) return;
+        }
+
         if (!('speechSynthesis' in window)) {
             this.setAssistantState('idle');
             return;
@@ -718,6 +777,10 @@ class RythuMitraApp {
             this.avatar?.setSpeechAmplitude(0.45, 0.2);
         };
         utter.onend = () => {
+            this.avatar?.setSpeechAmplitude(0, 0);
+            this.setAssistantState('idle');
+        };
+        utter.onerror = () => {
             this.avatar?.setSpeechAmplitude(0, 0);
             this.setAssistantState('idle');
         };
@@ -904,11 +967,12 @@ class RythuMitraApp {
         const uploadBlob = this.compressedInfo?.blob || this.capturedBlob;
 
         let result = null;
+        let lastErrMsg = '';
         try {
             if (isOnDeviceOnnxAvailable()) {
-                // Primary: Run genuine ONNX inference directly on the Android device (no FastAPI/internet required)
+                // Primary: Run genuine ONNX inference directly on the Android device (use compressed <=250KB blob for speed)
                 if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '45%';
-                result = await runOnDeviceDiagnosis(this.capturedBlob, '');
+                result = await runOnDeviceDiagnosis(uploadBlob, '');
                 if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '100%';
             } else if (mode !== NETWORK_MODES.OFFLINE && navigator.onLine) {
                 result = await this.uploader.uploadWithRetry(uploadBlob, {
@@ -928,15 +992,12 @@ class RythuMitraApp {
                 result.mode = 'offline';
             }
         } catch (err) {
+            lastErrMsg = err?.message || String(err);
             if (err.message === 'CANCELLED') {
                 this.showNotice('ఫోటో అప్‌లోడ్ రద్దు చేయబడింది.', 'info');
             } else {
                 this.networkManager?.recordFailure();
-                if (isOnDeviceOnnxAvailable()) {
-                    try {
-                        result = await runOnDeviceDiagnosis(this.capturedBlob, '');
-                    } catch { /* ignore */ }
-                } else if (window.CropDocOffline) {
+                if (!isOnDeviceOnnxAvailable() && window.CropDocOffline) {
                     const file = new File([uploadBlob], 'leaf.jpg', { type: 'image/jpeg' });
                     result = await window.CropDocOffline.predict(file);
                     result.mode = 'offline';
@@ -950,7 +1011,8 @@ class RythuMitraApp {
         this.els.confirmPhotoBtn.textContent = '✅ నిర్ధారించి పరీక్షించు';
 
         if (!result || !result.prediction) {
-            this.showNotice('ఫోటో పరీక్ష విఫలమైంది. దయచేసి మళ్ళీ ప్రయత్నించండి.', 'error');
+            this.setAssistantState('idle');
+            this.showNotice(lastErrMsg || 'ఫోటో పరీక్ష విఫలమైంది. దయచేసి మళ్ళీ ప్రయత్నించండి.', 'error');
             return;
         }
 
@@ -975,10 +1037,10 @@ class RythuMitraApp {
         this.avatar?.setEmotion(pred.is_healthy ? 'happiness' : 'confidence');
         this.avatar?.setGesture(pred.is_healthy ? 'encouragement' : 'explaining', 0.78);
 
-        // Send to Gemini Live if connected, else explain in local Telugu
+        // Send to Gemini Live if connected, else explain in local Telugu and speak via native/browser TTS
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify({ type: 'diagnosis_result', prediction: pred }));
-        } else {
+        } else if (navigator.onLine && this.providerStatus.ready && !isOnDeviceOnnxAvailable()) {
             try {
                 const expRes = await fetch('/api/voice/explain-diagnosis', {
                     method: 'POST',
@@ -989,11 +1051,19 @@ class RythuMitraApp {
                     const exp = await expRes.json();
                     this.appendTranscript('assistant', exp.telugu_text);
                     this._speakLocalFallback(exp.telugu_text);
+                    return;
                 }
-            } catch {
-                const fallback = `${pred.crop} లో ${pred.disease} (${pred.confidence_percent}%) గుర్తించబడింది.`;
-        this.appendTranscript('assistant', fallback);
-            }
+            } catch { /* fall through */ }
+            const fallback = `${pred.crop_te || pred.crop} లో ${pred.disease} (${pred.confidence_percent}%) గుర్తించబడింది.`;
+            this.appendTranscript('assistant', fallback);
+            this._speakLocalFallback(fallback);
+        } else {
+            const cropLabel = pred.crop_te || pred.crop;
+            const localSpeech = pred.uncertain
+                ? `${cropLabel} మొక్కలో ${pred.disease} అయ్యే అవకాశం ఉంది. మరింత స్పష్టమైన ఫోటో తీయండి.`
+                : `${cropLabel} మొక్కలో ${pred.disease} (${pred.confidence_percent}%) గుర్తించబడింది. ${pred.symptoms || ''}`;
+            this.appendTranscript('assistant', localSpeech);
+            this._speakLocalFallback(localSpeech);
         }
     }
 

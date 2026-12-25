@@ -3,6 +3,9 @@ package com.rythumitra.ai;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
 import android.util.Log;
 
@@ -21,7 +24,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -29,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -57,14 +60,82 @@ public class OnDeviceOnnxPlugin extends Plugin {
     private boolean modelsReady = false;
     private String initErrorTe = "";
 
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private volatile boolean teluguTtsSupported = false;
+
     @Override
     public void load() {
         executor.execute(this::ensureModelsLoaded);
+        initTts();
+    }
+
+    private void initTts() {
+        try {
+            tts = new TextToSpeech(getContext(), status -> {
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    Locale te = new Locale("te", "IN");
+                    int res = tts.setLanguage(te);
+                    teluguTtsSupported = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+                    ttsReady = true;
+                    tts.setSpeechRate(0.95f);
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override
+                        public void onStart(String utteranceId) {
+                            JSObject ev = new JSObject();
+                            ev.put("type", "start");
+                            ev.put("utteranceId", utteranceId);
+                            notifyListeners("ttsEvent", ev);
+                        }
+
+                        @Override
+                        public void onRangeStart(String utteranceId, int start, int end, int frame) {
+                            JSObject ev = new JSObject();
+                            ev.put("type", "range");
+                            ev.put("utteranceId", utteranceId);
+                            ev.put("start", start);
+                            ev.put("end", end);
+                            notifyListeners("ttsEvent", ev);
+                        }
+
+                        @Override
+                        public void onDone(String utteranceId) {
+                            JSObject ev = new JSObject();
+                            ev.put("type", "done");
+                            ev.put("utteranceId", utteranceId);
+                            notifyListeners("ttsEvent", ev);
+                        }
+
+                        @Override
+                        public void onError(String utteranceId) {
+                            JSObject ev = new JSObject();
+                            ev.put("type", "error");
+                            ev.put("utteranceId", utteranceId);
+                            notifyListeners("ttsEvent", ev);
+                        }
+                    });
+                    Log.i(TAG, "Android TTS initialized | teluguSupported=" + teluguTtsSupported);
+                } else {
+                    ttsReady = false;
+                    teluguTtsSupported = false;
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "TTS init failed", e);
+            ttsReady = false;
+        }
     }
 
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
+            tts = null;
+        }
         synchronized (modelLock) {
             try {
                 if (cropSession != null) cropSession.close();
@@ -77,6 +148,43 @@ public class OnDeviceOnnxPlugin extends Plugin {
             modelsReady = false;
         }
         executor.shutdownNow();
+    }
+
+    @PluginMethod
+    public void getTtsStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("ready", ttsReady);
+        ret.put("teluguSupported", teluguTtsSupported);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void speakTelugu(PluginCall call) {
+        String text = call.getString("text", "").trim();
+        if (text.isEmpty()) {
+            call.resolve(new JSObject().put("spoken", false));
+            return;
+        }
+        if (!ttsReady || tts == null || !teluguTtsSupported) {
+            call.resolve(new JSObject().put("spoken", false).put("reason", "telugu_tts_unavailable"));
+            return;
+        }
+        String uttId = UUID.randomUUID().toString();
+        Bundle params = new Bundle();
+        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, uttId);
+        int code = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, uttId);
+        JSObject ret = new JSObject();
+        ret.put("spoken", code == TextToSpeech.SUCCESS);
+        ret.put("utteranceId", uttId);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        if (tts != null) {
+            try { tts.stop(); } catch (Exception ignored) {}
+        }
+        call.resolve(new JSObject().put("stopped", true));
     }
 
     private boolean ensureModelsLoaded() {
@@ -155,6 +263,8 @@ public class OnDeviceOnnxPlugin extends Plugin {
             ret.put("loadTimeMs", loadTimeMs);
             ret.put("cropClassesCount", cropClasses.size());
             ret.put("diseaseClassesCount", diseaseClasses.size());
+            ret.put("ttsReady", ttsReady);
+            ret.put("teluguTtsSupported", teluguTtsSupported);
             ret.put("errorTe", initErrorTe);
             call.resolve(ret);
         });
@@ -178,7 +288,9 @@ public class OnDeviceOnnxPlugin extends Plugin {
             try {
                 String cleanB64 = b64.contains(",") ? b64.substring(b64.indexOf(',') + 1) : b64;
                 byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
-                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                decodeOpts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decodeOpts);
                 if (bmp == null) {
                     call.reject("చెల్లని లేదా దెబ్బతిన్న ఫోటో ఫైల్.");
                     return;

@@ -102,6 +102,62 @@ export async function getOnDeviceModelStatus() {
     }
 }
 
+export function registerNativeTtsListener(onEvent) {
+    const plugin = window.Capacitor?.Plugins?.OnDeviceOnnx;
+    if (!plugin || typeof plugin.addListener !== 'function') return null;
+    return plugin.addListener('ttsEvent', (ev) => onEvent(ev));
+}
+
+export async function speakTeluguNative(text) {
+    const plugin = window.Capacitor?.Plugins?.OnDeviceOnnx;
+    if (!plugin || typeof plugin.speakTelugu !== 'function') return { spoken: false };
+    try {
+        return await plugin.speakTelugu({ text });
+    } catch {
+        return { spoken: false };
+    }
+}
+
+export async function stopSpeakingNative() {
+    const plugin = window.Capacitor?.Plugins?.OnDeviceOnnx;
+    if (!plugin || typeof plugin.stopSpeaking !== 'function') return;
+    try {
+        await plugin.stopSpeaking();
+    } catch { /* ignore */ }
+}
+
+const OFFLINE_CROP_GUIDE = [
+    { keys: ['rice', 'paddy', 'వరి', 'vari'], name: 'వరి (Rice)', issues: 'అగ్గి తెగులు (Leaf Blast), గోధుమ మచ్చ (Brown Spot), బాక్టీరియా ఎండు తెగులు.', care: 'వ్యాధి సోకిన ఆకులను తొలగించి పొలంలో నీరు నిల్వ లేకుండా చూడండి. స్పష్టమైన ఆకు ఫోటో తీసి లోకల్ AIతో పరీక్షించండి.' },
+    { keys: ['maize', 'corn', 'మొక్కజొన్న'], name: 'మొక్కజొన్న (Maize)', issues: 'కత్తెర పురుగు (Fall Armyworm), ఆకు ఎండు తెగులు (Blight), తుప్పు తెగులు.', care: 'ఆకులలో రంధ్రాలు ఉంటే ప్రారంభ దశలో వేప నూనె (Neem oil) లేదా సిఫార్సు చేసిన KVK సలహా పాటించండి.' },
+    { keys: ['chilli', 'pepper', 'మిరప'], name: 'మిరప (Chilli)', issues: 'ఆకు ముడత, తామర పురుగులు (Thrips/Mites), బూడిద తెగులు, సెర్కోస్పోరా మచ్చ.', care: 'తెల్లదోమ/నల్లి నియంత్రణకు వేప నూనె పిచికారీ చేసి ఆకు ఫోటో పంపండి.' },
+    { keys: ['tomato', 'టమాటా', 'టమోటా'], name: 'టమాటా (Tomato)', issues: 'ముందస్తు ఆకు మచ్చ (Early Blight), లేట్ బ్లైట్, బాక్టీరియా మచ్చ, ఆకు ముడత.', care: 'కింది పసుపు/మచ్చల ఆకులను తొలగించి మొక్క చుట్టూ గాలి తగిలేలా ఉంచండి.' },
+    { keys: ['cotton', 'పత్తి'], name: 'పత్తి (Cotton)', issues: 'బాక్టీరియా మచ్చ, ఆల్టర్నేరియా ఆకు మచ్చ, వాడు తెగులు (Wilt).', care: 'పొలంలో నీరు నిల్వ ఉండకుండా డ్రైనేజీ చూసుకోండి. ఫోటో తీసి లోకల్ ONNXతో పరీక్షించండి.' },
+    { keys: ['groundnut', 'peanut', 'వేరుశనగ'], name: 'వేరుశనగ (Groundnut)', issues: 'టిక్కా ఆకు మచ్చ (Leaf Spot), తుప్పు తెగులు (Rust), రోసెట్ వైరస్.', care: 'నల్లటి/గోధుమ మచ్చలు కనిపిస్తే ఆకు ఫోటో తీసి పరీక్షించండి.' },
+    { keys: ['banana', 'అరటి'], name: 'అరటి (Banana)', issues: 'సిగాటోకా ఆకు మచ్చ (Sigatoka), జాంథోమోనాస్ వాడు తెగులు.', care: 'ఎండిన/మచ్చలున్న ఆకులను కత్తిరించి పొలం నుండి దూరంగా పారేయండి.' },
+];
+
+export function answerOfflineTeluguQuery(text) {
+    const q = (text || '').toLowerCase();
+    for (const item of OFFLINE_CROP_GUIDE) {
+        if (item.keys.some((k) => q.includes(k))) {
+            return {
+                telugu_text: `రైతు గారూ, ${item.name} గురించి: సాధారణ సమస్యలు — ${item.issues} సలహా: ${item.care}`,
+                suggest_camera: /మచ్చ|ఆకు|పురుగు|spot|leaf|yellow|hole|disease/.test(q),
+            };
+        }
+    }
+    if (/నమస్కారం|hello|hi|హలో|ఎలా/.test(q)) {
+        return {
+            telugu_text: 'నమస్కారం రైతు గారూ! ప్రస్తుతం ఫోన్ లోకల్ ఆఫ్‌లైన్ AI సిద్ధంగా ఉంది. మీ పంట పేరు చెప్పండి లేదా కెమెరాతో ఆకు ఫోటో తీయండి.',
+            suggest_camera: false,
+        };
+    }
+    return {
+        telugu_text: 'రైతు గారూ, లోకల్ ఆఫ్‌లైన్ AI సిద్ధంగా ఉంది. మీ పంట పేరు (వరి, మొక్కజొన్న, మిరప, టమాటా, పత్తి, వేరుశనగ, అరటి) రాయండి లేదా కెమెరాతో ఆకు ఫోటో తీసి పరీక్షించండి.',
+        suggest_camera: false,
+    };
+}
+
 export async function runOnDeviceDiagnosis(blob, cropHint = '') {
     const plugin = window.Capacitor?.Plugins?.OnDeviceOnnx;
     if (!plugin) return null;

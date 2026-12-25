@@ -85,6 +85,15 @@ export class RythuAvatar3D {
         this._tempQuat = new THREE.Quaternion();
         this._resizeObserver = null;
         this._disposed = false;
+        this._paused = false;
+        this._baseCamPos = new THREE.Vector3(0, 1.56, 1.45);
+        this._baseLookAt = new THREE.Vector3(0, 1.54, 0);
+        this._zoomFactor = 1.0;
+        this._headVel = { pitch: 0, yaw: 0, tilt: 0 };
+        this._onVisChange = () => {
+            this._paused = Boolean(document.hidden);
+            if (!this._paused) this.clock.getDelta();
+        };
     }
 
     init() {
@@ -92,8 +101,8 @@ export class RythuAvatar3D {
         const height = this.container.clientHeight || window.innerHeight;
 
         this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 100);
-        this.camera.position.set(0, 1.48, 2.25);
+        this.camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 100);
+        this.camera.position.copy(this._baseCamPos);
 
         this.renderer = new THREE.WebGLRenderer({
             antialias: true,
@@ -104,7 +113,7 @@ export class RythuAvatar3D {
         this.renderer.setSize(width, height);
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.toneMappingExposure = 1.1;
         this.renderer.shadowMap.enabled = false;
 
         this.container.innerHTML = '';
@@ -112,6 +121,7 @@ export class RythuAvatar3D {
 
         this._setupLighting();
         this._setupResize();
+        document.addEventListener('visibilitychange', this._onVisChange);
         this._loadModel();
         this._animate();
     }
@@ -162,13 +172,15 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Head -> Shoulders -> Chest framing (no full body, full head + hair + shoulders visible)
-        const targetY = this._modelBox.min.y + size.y * 0.79;
-        const distance = aspect < 0.75 ? size.y * 0.64 : size.y * 0.62;
-        const lookY = targetY + 0.04;
+        // Close human conversational framing: upper chest to ~2cm visual space above top of hair
+        const targetY = this._modelBox.min.y + size.y * 0.825;
+        const distance = aspect < 0.78 ? size.y * 0.45 : size.y * 0.47;
+        const lookY = targetY + 0.025;
 
-        this.camera.position.set(center.x, targetY + 0.05, center.z + Math.max(0.86, distance));
-        this.camera.lookAt(center.x, lookY, center.z);
+        this._baseCamPos.set(center.x, targetY + 0.035, center.z + Math.max(0.68, distance));
+        this._baseLookAt.set(center.x, lookY, center.z);
+        this.camera.position.copy(this._baseCamPos);
+        this.camera.lookAt(this._baseLookAt);
     }
 
     _loadModel() {
@@ -440,6 +452,7 @@ export class RythuAvatar3D {
     _animate() {
         if (this._disposed) return;
         this.rafId = requestAnimationFrame(() => this._animate());
+        if (this._paused) return;
 
         const dt = Math.min(this.clock.getDelta(), 0.05);
         const elapsed = this.clock.elapsedTime;
@@ -449,6 +462,19 @@ export class RythuAvatar3D {
         }
         this._updateProceduralBody(dt, elapsed);
         this._updateMorphs(dt, elapsed);
+
+        // Subtle ~1.5% conversational camera zoom-in while speaking, smooth zoom-out on idle/listening
+        if (this.camera && this._modelBox) {
+            const isSpeaking =
+                this.currentState === 'speaking' ||
+                this.currentState === 'diagnosis_explanation' ||
+                this.currentState === 'camera_guidance';
+            const targetZoom = isSpeaking ? 0.985 : 1.005;
+            this._zoomFactor += (targetZoom - this._zoomFactor) * Math.min(1, dt * 2.2);
+            const zOffset = (this._baseCamPos.z - this._baseLookAt.z) * this._zoomFactor;
+            this.camera.position.set(this._baseCamPos.x, this._baseCamPos.y, this._baseLookAt.z + zOffset);
+            this.camera.lookAt(this._baseLookAt);
+        }
 
         if (this.renderer && this.scene && this.camera) {
             this.renderer.render(this.scene, this.camera);
@@ -473,6 +499,7 @@ export class RythuAvatar3D {
 
     dispose() {
         this._disposed = true;
+        document.removeEventListener('visibilitychange', this._onVisChange);
         if (this.rafId) cancelAnimationFrame(this.rafId);
         if (this._resizeObserver) this._resizeObserver.disconnect();
         if (this.renderer) this.renderer.dispose();

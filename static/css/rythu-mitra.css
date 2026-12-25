@@ -1,17 +1,18 @@
-/* AI Rythu Mitra — Professional Android-First Agricultural App Styles (Milestone 9) */
+/* AI Rythu Mitra — Premium Dark Forest-Green Glow Android UI (Milestone 12) */
 :root {
-    --bg-deep: #08180e;
-    --bg-surface: #102618;
-    --card-bg: rgba(16, 39, 25, 0.92);
-    --card-border: rgba(129, 199, 132, 0.22);
+    --bg-deep: #041009;
+    --bg-surface: #091d11;
+    --card-bg: rgba(9, 27, 16, 0.78);
+    --card-border: rgba(105, 240, 174, 0.16);
+    --glow-emerald: rgba(46, 204, 113, 0.22);
     --text-main: #f1f8e9;
     --text-muted: #a5d6a7;
     --primary: #2e7d32;
-    --primary-bright: #00c853;
+    --primary-bright: #00e676;
     --accent-gold: #ffd54f;
-    --danger: #e53935;
-    --nav-h: 62px;
-    --bar-h: 56px;
+    --danger: #c62828;
+    --nav-h: 60px;
+    --bar-h: 50px;
 }
 
 * {
@@ -26,7 +27,7 @@ html, body {
     width: 100%;
     overflow: hidden;
     font-family: 'Noto Sans Telugu', 'Poppins', system-ui, -apple-system, sans-serif;
-    background: linear-gradient(180deg, #0d2617 0%, var(--bg-deep) 100%);
+    background: radial-gradient(circle at 50% 18%, #0e2c1a 0%, var(--bg-deep) 72%);
     color: var(--text-main);
 }
 
@@ -125,18 +126,19 @@ html, body {
     justify-content: center;
 }
 
-/* ─── Notice Banner ─── */
+/* ─── Notice Banner (Bottom Toast — never covers Avatar face) ─── */
 .notice-banner {
     position: fixed;
-    top: calc(var(--bar-h) + 8px);
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 10px);
     left: 50%;
-    transform: translateX(-50%) translateY(-16px);
-    z-index: 60;
+    transform: translateX(-50%) translateY(16px);
+    z-index: 70;
     max-width: 92vw;
     padding: 9px 14px;
     border-radius: 12px;
-    background: rgba(12, 34, 20, 0.96);
-    border: 1px solid var(--card-border);
+    background: rgba(7, 22, 13, 0.96);
+    border: 1px solid rgba(105, 240, 174, 0.35);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     font-size: 0.82rem;
     opacity: 0;
     pointer-events: none;
@@ -160,8 +162,10 @@ html, body {
 .avatar-pane {
     position: relative;
     flex: 0 0 44%;
-    background: radial-gradient(circle at 50% 42%, #183e26 0%, #0a1b11 100%);
+    background:
+        radial-gradient(circle at 50% 42%, var(--glow-emerald) 0%, rgba(13, 46, 26, 0.45) 42%, #041009 86%);
     border-right: 1px solid var(--card-border);
+    box-shadow: inset 0 0 42px rgba(0, 230, 118, 0.08);
     overflow: hidden;
 }
 
@@ -247,10 +251,12 @@ html, body {
 /* ─── Cards & Controls ─── */
 .greeting-card, .transcript-card, .android-card {
     background: var(--card-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid var(--card-border);
     border-radius: 16px;
-    padding: 14px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    padding: 13px 14px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(105, 240, 174, 0.08);
 }
 
 .greeting-title {
@@ -393,12 +399,12 @@ html, body {
 }
 
 .btn-danger-pill {
-    padding: 12px 16px;
+    padding: 11px 16px;
     border-radius: 14px;
-    border: none;
-    background: var(--danger);
-    color: #fff;
-    font-size: 0.88rem;
+    border: 1px solid rgba(239, 83, 80, 0.45);
+    background: rgba(198, 40, 40, 0.22);
+    color: #ffcdd2;
+    font-size: 0.86rem;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
@@ -730,11 +736,12 @@ html, body {
 
 /* ─── Android Bottom Navigation ─── */
 .bottom-nav {
-    height: var(--nav-h);
+    height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     flex-shrink: 0;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    background: rgba(7, 20, 12, 0.98);
+    background: rgba(4, 16, 9, 0.96);
     border-top: 1px solid var(--card-border);
     z-index: 30;
 }
@@ -772,10 +779,15 @@ html, body {
     }
 
     .avatar-pane {
-        flex: 0 0 34dvh;
-        min-height: 210px;
+        flex: 0 0 36dvh;
+        min-height: 225px;
         border-right: none;
         border-bottom: 1px solid var(--card-border);
+    }
+
+    body[data-tab="diagnosis"] .avatar-pane {
+        flex: 0 0 28dvh;
+        min-height: 175px;
     }
 
     body[data-tab="history"] .avatar-pane,
