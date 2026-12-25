@@ -7,6 +7,7 @@ import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=12';
 import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=12';
 import { NetworkManager, NETWORK_MODES } from '/static/js/network-manager.js?v=12';
 import { compressLeafImage, SmartImageUploader } from '/static/js/smart-upload.js?v=12';
+import { isOnDeviceOnnxAvailable, getOnDeviceModelStatus, runOnDeviceDiagnosis } from '/static/js/ondevice-onnx.js?v=12';
 
 const INITIAL_GREETING_TE =
     'నమస్కారం రైతు గారూ! నేను మీ రైతు మిత్రుడిని. మీ పంట సమస్యలు ఏవైనా నాతో మాట్లాడండి. మీకు సహాయం చేయడానికి నేను సిద్ధంగా ఉన్నాను.';
@@ -904,7 +905,12 @@ class RythuMitraApp {
 
         let result = null;
         try {
-            if (mode !== NETWORK_MODES.OFFLINE && navigator.onLine) {
+            if (isOnDeviceOnnxAvailable()) {
+                // Primary: Run genuine ONNX inference directly on the Android device (no FastAPI/internet required)
+                if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '45%';
+                result = await runOnDeviceDiagnosis(this.capturedBlob, '');
+                if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '100%';
+            } else if (mode !== NETWORK_MODES.OFFLINE && navigator.onLine) {
                 result = await this.uploader.uploadWithRetry(uploadBlob, {
                     farmerId: 'default_farmer',
                     cropHint: '',
@@ -926,7 +932,11 @@ class RythuMitraApp {
                 this.showNotice('ఫోటో అప్‌లోడ్ రద్దు చేయబడింది.', 'info');
             } else {
                 this.networkManager?.recordFailure();
-                if (window.CropDocOffline) {
+                if (isOnDeviceOnnxAvailable()) {
+                    try {
+                        result = await runOnDeviceDiagnosis(this.capturedBlob, '');
+                    } catch { /* ignore */ }
+                } else if (window.CropDocOffline) {
                     const file = new File([uploadBlob], 'leaf.jpg', { type: 'image/jpeg' });
                     result = await window.CropDocOffline.predict(file);
                     result.mode = 'offline';
@@ -1005,7 +1015,11 @@ class RythuMitraApp {
         this.els.ctxConfidenceBadge.textContent = `${levelStr}(${pred.confidence_percent ?? 0}%)`;
         this.els.ctxSeverityBadge.textContent = `తీవ్రత: ${pred.severity || '-'}`;
         if (this.els.ctxModeBadge) {
-            this.els.ctxModeBadge.textContent = mode === 'offline' ? 'OFFLINE MODE' : 'ONLINE MODE';
+            if (pred.execution_location === 'android_on_device' || pred.engine?.startsWith('android_onnxruntime')) {
+                this.els.ctxModeBadge.textContent = `📱 ఫోన్ లోకల్ AI (${pred.inference_ms || 0}ms)`;
+            } else {
+                this.els.ctxModeBadge.textContent = mode === 'offline' ? 'OFFLINE MODE' : 'ONLINE MODE';
+            }
         }
         this.els.ctxSymptoms.textContent = pred.symptoms || '';
 

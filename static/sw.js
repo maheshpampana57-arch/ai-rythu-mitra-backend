@@ -23,6 +23,7 @@ const STATIC_ASSETS = [
     '/static/js/gesture-engine.js?v=12',
     '/static/js/network-manager.js?v=12',
     '/static/js/smart-upload.js?v=12',
+    '/static/js/ondevice-onnx.js?v=12',
     '/static/js/telugu-lipsync.js?v=12',
     '/static/js/voice-audio.js?v=12',
     '/static/js/rythu-mitra-app.js?v=13',
