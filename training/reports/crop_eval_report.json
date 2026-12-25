@@ -1,0 +1,125 @@
+{
+  "test_samples": 701,
+  "overall_accuracy": 0.9957,
+  "macro_f1": 0.9947,
+  "mean_top1_confidence": 0.8993,
+  "classes": [
+    "Banana",
+    "Chilli",
+    "Cotton",
+    "Groundnut",
+    "Maize",
+    "Rice",
+    "Tomato"
+  ],
+  "per_class_metrics": {
+    "Banana": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 98.0
+    },
+    "Chilli": {
+      "precision": 0.9875,
+      "recall": 1.0,
+      "f1-score": 0.9937106918238994,
+      "support": 79.0
+    },
+    "Cotton": {
+      "precision": 1.0,
+      "recall": 0.9863013698630136,
+      "f1-score": 0.993103448275862,
+      "support": 146.0
+    },
+    "Groundnut": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 143.0
+    },
+    "Maize": {
+      "precision": 1.0,
+      "recall": 0.9932885906040269,
+      "f1-score": 0.9966329966329966,
+      "support": 149.0
+    },
+    "Rice": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 38.0
+    },
+    "Tomato": {
+      "precision": 0.96,
+      "recall": 1.0,
+      "f1-score": 0.9795918367346939,
+      "support": 48.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      98,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      79,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      144,
+      0,
+      0,
+      0,
+      2
+    ],
+    [
+      0,
+      0,
+      0,
+      143,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0,
+      148,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      38,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      48
+    ]
+  ],
+  "confusion_matrix_image": "training\\reports\\crop_confusion_matrix.png"
+}

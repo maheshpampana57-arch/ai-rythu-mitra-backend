@@ -115,8 +115,8 @@ class CropDiagnosisEngine:
                 "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
             }
 
-        # Reject images with almost no chlorophyll/foliage green (e.g. human selfies, walls, blue sky, objects)
-        if green_px < 0.04 and yellow_px < 0.08:
+        # Reject images with almost no plant foliage signal (green, yellow, or necrotic brown leaf tissue)
+        if green_px < 0.04 and yellow_px < 0.08 and brown_px < 0.12:
             return {
                 "stage": 1,
                 "plant_present": False,
@@ -478,6 +478,42 @@ class CropDiagnosisEngine:
             print(f"Gemini 3-stage fallback triggered: {exc}")
             return None
 
+    def _lookup_disease_kb(self, crop: str, disease: str, cls_name: str) -> Dict[str, Any]:
+        """Match ONNX `<Crop>___<Disease>` labels to knowledge_base.json or verified crop guidance."""
+        if cls_name in self.diseases:
+            return self.diseases[cls_name]
+        low_c = (crop or "").lower()
+        low_d = (disease or "").lower()
+        # Try matching PlantVillage-style keys in knowledge_base.json
+        for k, v in self.diseases.items():
+            kc = (v.get("crop") or "").lower()
+            kd = (v.get("disease") or "").lower()
+            if (low_c in kc or (low_c == "maize" and "corn" in kc) or (low_c == "chilli" and "pepper" in kc)):
+                if low_d and (low_d in kd or kd in low_d or ("healthy" in low_d and "healthy" in kd)):
+                    return v
+        # Verified fallback Telugu/English info for newly added crops (Rice, Cotton, Banana, Groundnut, Chilli, Maize, Tomato)
+        is_healthy = "healthy" in low_d
+        if is_healthy:
+            return {
+                "crop": crop,
+                "disease": "Healthy",
+                "is_healthy": True,
+                "symptoms": f"{CROP_TELUGU_NAMES.get(crop, crop)} ఆకులు ఆరోగ్యంగా, సహజమైన ఆకుపచ్చ రంగులో ఉన్నాయి.",
+                "treatment": {"organic": "ప్రస్తుతం మందులు అవసరం లేదు. సమయానికి నీరు మరియు సేంద్రియ ఎరువులు ఇవ్వండి.", "chemical": ""},
+                "prevention": "పంటను వారానికి ఒకసారి పరిశీలించి కలుపు మొక్కలు లేకుండా ఉంచండి.",
+            }
+        return {
+            "crop": crop,
+            "disease": disease,
+            "is_healthy": False,
+            "symptoms": f"{CROP_TELUGU_NAMES.get(crop, crop)} ఆకులపై {disease} లక్షణాలు (మచ్చలు / రంగు మార్పు / పురుగు నష్టం) గుర్తించబడ్డాయి.",
+            "treatment": {
+                "organic": "వ్యాధి సోకిన ఆకులను తొలగించి పొలం శుభ్రంగా ఉంచండి. ప్రారంభ దశలో వేప నూనె (Neem oil) పిచికారీ చేయవచ్చు.",
+                "chemical": "సమస్య తీవ్రతను బట్టి సమీప వ్యవసాయ అధికారి / KVK సూచించిన సిఫార్సు మందును లేబుల్ మోతాదు ప్రకారం వాడండి.",
+            },
+            "prevention": "పొలంలో నీరు నిల్వ ఉండకుండా చూడండి; గాలి, వెలుతురు బాగా తగిలేలా చూసుకోండి.",
+        }
+
     def run_three_stage_diagnosis(
         self,
         image_bytes: bytes,
@@ -516,49 +552,92 @@ class CropDiagnosisEngine:
                 "top_predictions": [],
             }
 
-        # Stage 2 & 3 Online if enabled
+        # Always run local ONNX ML first as primary offline-capable evidence
+        onnx_crop = self.onnx_runner.predict_crop(image_bytes)
+        orig_feat = self._extract_visual_features(image_bytes)
+        local_crop_id: Dict[str, Any]
+        if onnx_crop and onnx_crop.get("candidates"):
+            top_c = onnx_crop["candidates"][0]
+            top_conf = float(top_c["confidence_percent"])
+            if crop_hint:
+                ident_crop = crop_hint
+                crop_conf_ok = True
+            elif top_conf < 30.0:
+                ident_crop = "Unknown"
+                crop_conf_ok = False
+            else:
+                ident_crop = top_c["crop"]
+                crop_conf_ok = top_conf >= 45.0
+            local_crop_id = {
+                "identified_crop": ident_crop,
+                "crop_te": CROP_TELUGU_NAMES.get(ident_crop, ident_crop),
+                "crop_confirmed": crop_conf_ok,
+                "crop_candidates": [
+                    {**c, "crop_te": CROP_TELUGU_NAMES.get(c["crop"], c["crop"])}
+                    for c in onnx_crop["candidates"]
+                ],
+                "crop_inference_ms": onnx_crop.get("inference_ms", 0.0),
+            }
+        else:
+            local_crop_id = self._stage2_identify_crop_local(orig_feat, crop_hint=crop_hint)
+
+        onnx_dis = None
+        if local_crop_id["identified_crop"] != "Unknown":
+            onnx_dis = self.onnx_runner.predict_disease(image_bytes, crop_filter=local_crop_id["identified_crop"])
+
+        # Stage 2 & 3 Online if enabled (Gemini complements local ML, never fabricates over confident ML)
         result = None
         if online_verify:
             result = self.analyze_online_gemini_3stage(image_bytes, quality, crop_hint=crop_hint)
+            if result is not None and onnx_crop and onnx_crop.get("candidates"):
+                top_local = onnx_crop["candidates"][0]
+                local_crop = top_local["crop"]
+                local_conf = float(top_local["confidence_percent"])
+                gem_crop = result.get("identified_crop", "Unknown")
+                result["local_ml_evidence"] = {
+                    "crop": local_crop,
+                    "crop_confidence_percent": local_conf,
+                    "disease": onnx_dis["top_predictions"][0]["class_name"] if (onnx_dis and onnx_dis.get("top_predictions")) else None,
+                    "disease_confidence_percent": onnx_dis["top_predictions"][0]["confidence_percent"] if (onnx_dis and onnx_dis.get("top_predictions")) else None,
+                }
+                # If Gemini disagrees with a confident local model on a trained crop, surface uncertainty honestly
+                trained_crops = set(self.onnx_runner.crop_labels)
+                if gem_crop in trained_crops and local_crop != gem_crop and local_conf >= 65.0:
+                    result["uncertain"] = True
+                    result["diagnosis_state"] = "uncertain"
+                    result["crop_confirmed"] = False
+                    result["crop_candidates"] = local_crop_id["crop_candidates"]
 
         # Stage 2 & 3 Offline/Local with ONNX ML when trained, else crop-constrained fallback
         if result is None:
-            onnx_crop = self.onnx_runner.predict_crop(image_bytes)
-            orig_feat = self._extract_visual_features(image_bytes)
-            if onnx_crop and onnx_crop.get("candidates"):
-                top_c = onnx_crop["candidates"][0]
-                crop_id = {
-                    "identified_crop": top_c["crop"],
-                    "crop_te": CROP_TELUGU_NAMES.get(top_c["crop"], top_c["crop"]),
-                    "crop_confirmed": top_c["confidence_percent"] >= 70.0 or bool(crop_hint),
-                    "crop_candidates": [
-                        {**c, "crop_te": CROP_TELUGU_NAMES.get(c["crop"], c["crop"])}
-                        for c in onnx_crop["candidates"]
-                    ],
-                }
-            else:
-                crop_id = self._stage2_identify_crop_local(orig_feat, crop_hint=crop_hint)
-
-            onnx_dis = self.onnx_runner.predict_disease(image_bytes, crop_filter=crop_id["identified_crop"])
-            if onnx_dis and onnx_dis.get("top_predictions"):
+            crop_id = local_crop_id
+            if crop_id["identified_crop"] == "Unknown":
+                result = self._stage3_diagnose_constrained(
+                    "Unknown", orig_feat, quality, keras_model, preprocess_fn, model_to_kb_map, image_bytes
+                )
+                result["model_name"] = "mobilenet_v3_small_onnx" if onnx_crop else "local_3stage_heuristic_fallback"
+                result["model_version"] = self.onnx_runner.model_version
+            elif onnx_dis and onnx_dis.get("top_predictions"):
                 top_d = onnx_dis["top_predictions"][0]
                 cls_name = top_d["class_name"]
-                info = self.diseases.get(cls_name, {})
+                crop_part, dis_part = cls_name.split("___", 1) if "___" in cls_name else (crop_id["identified_crop"], cls_name)
+                info = self._lookup_disease_kb(crop_part, dis_part, cls_name)
                 conf_pct = top_d["confidence_percent"]
                 is_healthy = bool(info.get("is_healthy", "healthy" in cls_name.lower()))
-                uncertain = conf_pct < 55.0 or quality["quality_label"] in ("Low", "Very Low")
+                uncertain = conf_pct < 50.0 or not crop_id["crop_confirmed"] or quality["quality_label"] in ("Low", "Very Low")
+                total_ms = round(float(crop_id.get("crop_inference_ms", 0.0)) + float(onnx_dis.get("inference_ms", 0.0)), 2)
                 result = {
                     "engine": onnx_dis["model_name"],
                     "model_name": onnx_dis["model_name"],
                     "model_version": onnx_dis["model_version"],
-                    "inference_ms": onnx_dis["inference_ms"],
+                    "inference_ms": total_ms,
                     "mode": "offline",
                     "diagnosis_state": "healthy" if is_healthy else ("uncertain" if uncertain else "recognized_disease"),
                     "crop_health": "Healthy" if is_healthy else ("Possible problem detected" if uncertain else "Unhealthy"),
                     "uncertain": uncertain,
                     "class_name": cls_name,
                     "crop": info.get("crop", crop_id["identified_crop"]),
-                    "disease": info.get("disease", cls_name),
+                    "disease": info.get("disease", dis_part),
                     "confidence": round(conf_pct / 100.0, 4),
                     "confidence_percent": conf_pct,
                     "confidence_level": self._confidence_level_label(conf_pct),

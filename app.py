@@ -284,6 +284,12 @@ async def predict(
     if len(image_bytes) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB")
 
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as _probe:
+            _probe.verify()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid or corrupted image file")
+
     image_hash = diagnosis_engine.compute_image_hash(image_bytes)
     current_model = load_model()
 

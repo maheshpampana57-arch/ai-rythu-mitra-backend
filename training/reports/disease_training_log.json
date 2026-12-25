@@ -1,0 +1,118 @@
+{
+  "device": "cpu",
+  "seed": 42,
+  "epochs_ran": 10,
+  "best_val_acc": 0.9322,
+  "duration_sec": 2745.74,
+  "classes": [
+    "Banana___Healthy",
+    "Banana___Segatoka",
+    "Banana___Xamthomonas",
+    "Chilli___Cercospora",
+    "Chilli___Healthy",
+    "Chilli___Mites And Trips",
+    "Chilli___Nutritional",
+    "Chilli___Powdery Mildew",
+    "Cotton___Alternaria",
+    "Cotton___Bacterial Blight",
+    "Cotton___Fusarium Wilt",
+    "Cotton___Healthy",
+    "Cotton___Verticillium Wilt",
+    "Groundnut___Alternaria Leaf Spot",
+    "Groundnut___Healthy",
+    "Groundnut___Leaf Spot",
+    "Groundnut___Rosette",
+    "Groundnut___Rust",
+    "Maize___Blight",
+    "Maize___Common Rust",
+    "Maize___Gray Leaf Spot",
+    "Maize___Healthy",
+    "Rice___Bacterial Leaf Blight",
+    "Rice___Brown Spot",
+    "Rice___Leaf Blast",
+    "Tomato___Healthy",
+    "Tomato___Infected"
+  ],
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 1.5805,
+      "train_acc": 0.6462,
+      "val_loss": 0.9697,
+      "val_acc": 0.8254,
+      "lr": 0.000293
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.833,
+      "train_acc": 0.8527,
+      "val_loss": 0.8069,
+      "val_acc": 0.8831,
+      "lr": 0.000271
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.7619,
+      "train_acc": 0.8829,
+      "val_loss": 0.7376,
+      "val_acc": 0.9134,
+      "lr": 0.000238
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.6913,
+      "train_acc": 0.9091,
+      "val_loss": 0.7606,
+      "val_acc": 0.8975,
+      "lr": 0.000196
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.6555,
+      "train_acc": 0.9218,
+      "val_loss": 0.7074,
+      "val_acc": 0.9192,
+      "lr": 0.00015
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.6122,
+      "train_acc": 0.9411,
+      "val_loss": 0.6766,
+      "val_acc": 0.9322,
+      "lr": 0.000104
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.5943,
+      "train_acc": 0.9442,
+      "val_loss": 0.6822,
+      "val_acc": 0.925,
+      "lr": 6.2e-05
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.572,
+      "train_acc": 0.9535,
+      "val_loss": 0.6849,
+      "val_acc": 0.9235,
+      "lr": 2.9e-05
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.5651,
+      "train_acc": 0.9529,
+      "val_loss": 0.677,
+      "val_acc": 0.9221,
+      "lr": 7e-06
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.5628,
+      "train_acc": 0.9514,
+      "val_loss": 0.6748,
+      "val_acc": 0.925,
+      "lr": 0.0
+    }
+  ]
+}

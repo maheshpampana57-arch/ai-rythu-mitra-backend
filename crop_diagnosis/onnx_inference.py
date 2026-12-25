@@ -31,9 +31,11 @@ class OnnxCropDiseaseRunner:
         self.disease_labels: List[str] = []
         self.model_version = "untrained"
         self.ort_available = False
+        self.load_time_ms = 0.0
         self._try_load()
 
     def _try_load(self) -> None:
+        t_load = time.perf_counter()
         try:
             if sys.platform == "win32":
                 scripts_dir = os.path.join(sys.prefix, "Scripts")
@@ -46,9 +48,14 @@ class OnnxCropDiseaseRunner:
             return
 
         crop_onnx = os.path.join(self.models_dir, "crop_classifier.onnx")
-        crop_meta = os.path.join(self.models_dir, "crop_labels.json")
+        crop_meta = os.path.join(self.models_dir, "crop_classes.json")
+        if not os.path.exists(crop_meta):
+            crop_meta = os.path.join(self.models_dir, "crop_labels.json")
+
         dis_onnx = os.path.join(self.models_dir, "disease_classifier.onnx")
-        dis_meta = os.path.join(self.models_dir, "disease_labels.json")
+        dis_meta = os.path.join(self.models_dir, "disease_classes.json")
+        if not os.path.exists(dis_meta):
+            dis_meta = os.path.join(self.models_dir, "disease_labels.json")
 
         if os.path.exists(crop_onnx) and os.path.exists(crop_meta):
             self.crop_sess = ort.InferenceSession(crop_onnx, providers=["CPUExecutionProvider"])
@@ -63,11 +70,16 @@ class OnnxCropDiseaseRunner:
                 self.disease_labels = meta.get("classes", [])
                 self.model_version = meta.get("model_version", "1.0.0")
 
+        self.load_time_ms = round((time.perf_counter() - t_load) * 1000, 2)
+
     def status(self) -> Dict[str, Any]:
         return {
             "onnxruntime_installed": self.ort_available,
             "crop_model_loaded": self.crop_sess is not None,
             "disease_model_loaded": self.disease_sess is not None,
+            "crop_classes_count": len(self.crop_labels),
+            "disease_classes_count": len(self.disease_labels),
+            "load_time_ms": self.load_time_ms,
             "model_version": self.model_version,
             "models_dir": self.models_dir,
         }
@@ -111,23 +123,23 @@ class OnnxCropDiseaseRunner:
         x = self.preprocess_224(image_bytes)
         inp_name = self.disease_sess.get_inputs()[0].name
         logits = self.disease_sess.run(None, {inp_name: x})[0][0]
-        probs = self._softmax(logits)
-
         # Constrain probabilities to the identified crop when matching labels exist
         indices = list(range(len(self.disease_labels)))
         if crop_filter:
-            cf = crop_filter.lower()
-            filtered = [i for i in indices if cf in self.disease_labels[i].lower()]
+            cf = crop_filter.lower().split("/")[0].strip()
+            filtered = [i for i in indices if self.disease_labels[i].lower().startswith(f"{cf}___")]
             if filtered:
                 indices = filtered
 
-        ranked = sorted(indices, key=lambda i: float(probs[i]), reverse=True)[:3]
+        sub_logits = np.array([logits[i] for i in indices], dtype=np.float32)
+        sub_probs = self._softmax(sub_logits)
+        ranked_pairs = sorted(zip(indices, sub_probs), key=lambda p: float(p[1]), reverse=True)[:3]
         return {
             "inference_ms": round((time.perf_counter() - t0) * 1000, 2),
             "model_name": "mobilenet_v3_small_onnx",
             "model_version": self.model_version,
             "top_predictions": [
-                {"class_name": self.disease_labels[i], "confidence": float(probs[i]), "confidence_percent": round(float(probs[i]) * 100, 2)}
-                for i in ranked
+                {"class_name": self.disease_labels[i], "confidence": float(p), "confidence_percent": round(float(p) * 100, 2)}
+                for i, p in ranked_pairs
             ],
         }

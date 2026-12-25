@@ -362,19 +362,21 @@ html, body {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+    align-items: center;
 }
 
 .btn-primary-pill {
-    flex: 1;
-    min-width: 190px;
-    padding: 12px 18px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 11px 16px;
     border-radius: 14px;
     border: none;
     background: linear-gradient(135deg, #2e7d32, #00c853);
     color: #051f0d;
-    font-size: 0.94rem;
+    font-size: 0.9rem;
     font-weight: 700;
     font-family: inherit;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -783,7 +785,12 @@ html, body {
     }
 
     .content-pane {
-        padding: 12px 12px 18px;
+        padding: 12px 12px 26px;
+    }
+
+    .btn-primary-pill {
+        font-size: 0.84rem;
+        padding: 10px 12px;
     }
 
     .dual-action-row {
