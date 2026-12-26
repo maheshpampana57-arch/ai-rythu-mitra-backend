@@ -137,20 +137,32 @@ const OFFLINE_CROP_GUIDE = [
 ];
 
 export function answerOfflineTeluguQuery(text) {
-    const q = (text || '').toLowerCase();
+    const q = (text || '').trim().toLowerCase();
+    if (/^(hi|hello|hey|హలో|హాయ్)\b/.test(q)) {
+        return {
+            telugu_text: 'నమస్కారం రైతు గారూ! మీకు ఏ పంట సమస్యలో సహాయం కావాలి?',
+            suggest_camera: false,
+        };
+    }
+    if (/నమస్కారం|namaskaram|namaste/.test(q)) {
+        return {
+            telugu_text: 'నమస్కారం! మీ పంట గురించి చెప్పండి. నేను మీకు సహాయం చేస్తాను.',
+            suggest_camera: false,
+        };
+    }
+    if (/ఇంటర్నెట్ లేదు|no internet|offline|ఆఫ్‌లైన్/.test(q)) {
+        return {
+            telugu_text: 'పర్వాలేదు రైతు గారూ! ఇంటర్నెట్ లేకపోయినా అందుబాటులో ఉన్న ఆఫ్‌లైన్ సేవలతో సహాయం చేస్తాను.',
+            suggest_camera: false,
+        };
+    }
     for (const item of OFFLINE_CROP_GUIDE) {
         if (item.keys.some((k) => q.includes(k))) {
             return {
                 telugu_text: `రైతు గారూ, ${item.name} గురించి: సాధారణ సమస్యలు — ${item.issues} సలహా: ${item.care}`,
-                suggest_camera: /మచ్చ|ఆకు|పురుగు|spot|leaf|yellow|hole|disease/.test(q),
+                suggest_camera: /మచ్చ|ఆకు|పురుగు|సమస్య|spot|leaf|yellow|hole|disease|problem/.test(q),
             };
         }
-    }
-    if (/నమస్కారం|hello|hi|హలో|ఎలా/.test(q)) {
-        return {
-            telugu_text: 'నమస్కారం రైతు గారూ! ప్రస్తుతం ఫోన్ లోకల్ ఆఫ్‌లైన్ AI సిద్ధంగా ఉంది. మీ పంట పేరు చెప్పండి లేదా కెమెరాతో ఆకు ఫోటో తీయండి.',
-            suggest_camera: false,
-        };
     }
     return {
         telugu_text: 'రైతు గారూ, లోకల్ ఆఫ్‌లైన్ AI సిద్ధంగా ఉంది. మీ పంట పేరు (వరి, మొక్కజొన్న, మిరప, టమాటా, పత్తి, వేరుశనగ, అరటి) రాయండి లేదా కెమెరాతో ఆకు ఫోటో తీసి పరీక్షించండి.',

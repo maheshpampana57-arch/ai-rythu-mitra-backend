@@ -239,6 +239,8 @@ class RythuMitraApp {
             topProfileBtn: $('topProfileBtn'),
             refreshHistoryBtn: $('refreshHistoryBtn'),
             saveProfileBtn: $('saveProfileBtn'),
+            backendUrlInput: $('backendUrlInput'),
+            saveBackendUrlBtn: $('saveBackendUrlBtn'),
             profCrop: $('profCrop'),
             profSoil: $('profSoil'),
             profIrrigation: $('profIrrigation'),
@@ -266,6 +268,22 @@ class RythuMitraApp {
         this.els.topProfileBtn?.addEventListener('click', () => this.switchTab('profile'));
         this.els.refreshHistoryBtn?.addEventListener('click', () => this._openHistoryModal());
         this.els.saveProfileBtn?.addEventListener('click', () => this._saveProfile());
+        if (this.els.backendUrlInput) {
+            this.els.backendUrlInput.value = localStorage.getItem('rythu_backend_url') || '';
+        }
+        this.els.saveBackendUrlBtn?.addEventListener('click', async () => {
+            const val = (this.els.backendUrlInput?.value || '').trim().replace(/\/+$/, '');
+            if (val) {
+                localStorage.setItem('rythu_backend_url', val);
+                this.showNotice(`సర్వర్ URL సేవ్ చేయబడింది: ${val}`, 'success');
+                await this.networkManager?.probe();
+                await this._checkVoiceStatus();
+            } else {
+                localStorage.removeItem('rythu_backend_url');
+                this.showNotice('సర్వర్ URL క్లియర్ చేయబడింది (లోకల్ మోడ్).', 'info');
+                this._updateNetworkBadge();
+            }
+        });
 
         document.querySelectorAll('.nav-item[data-nav]').forEach((btn) => {
             btn.addEventListener('click', () => this.switchTab(btn.dataset.nav));
@@ -449,44 +467,43 @@ class RythuMitraApp {
 
     _updateNetworkBadge() {
         const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
+        // Keep text input bar always visible so offline/online chat works immediately
+        this.els.offlineInputBar?.classList.remove('hidden');
+
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.els.networkBadge.className = 'conn-pill';
-            this.els.networkBadge.textContent = '● లైవ్ వాయిస్';
-            this.els.offlineInputBar.classList.add('hidden');
+            this.els.networkBadge.textContent = '● Gemini లైవ్';
             return;
         }
         if (this.onDeviceStatus?.available) {
             if (mode === NETWORK_MODES.ONLINE && this.providerStatus.ready) {
                 this.els.networkBadge.className = 'conn-pill';
                 this.els.networkBadge.textContent = '● ఆన్‌లైన్ + లోకల్ AI';
-                this.els.offlineInputBar.classList.add('hidden');
-            } else {
+            } else if (!navigator.onLine) {
                 this.els.networkBadge.className = this.onDeviceStatus.loaded ? 'conn-pill' : 'conn-pill lowdata';
-                this.els.networkBadge.textContent = this.onDeviceStatus.loaded ? '📱 లోకల్ AI సిద్ధం' : '⏳ లోకల్ AI లోడ్...';
-                this.els.offlineInputBar.classList.remove('hidden');
+                this.els.networkBadge.textContent = this.onDeviceStatus.loaded ? '📱 ఆఫ్‌లైన్ లోకల్ AI' : '⏳ లోకల్ AI లోడ్...';
+            } else {
+                this.els.networkBadge.className = this.onDeviceStatus.loaded ? 'conn-pill lowdata' : 'conn-pill warning';
+                this.els.networkBadge.textContent = this.onDeviceStatus.loaded ? '📱 లోకల్ AI (సర్వర్ లేదు)' : '⏳ లోకల్ AI లోడ్...';
             }
             return;
         }
         if (mode === NETWORK_MODES.OFFLINE || !this.isOnline) {
             this.els.networkBadge.className = 'conn-pill offline';
             this.els.networkBadge.textContent = '● ఆఫ్‌లైన్';
-            this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
         if (mode === NETWORK_MODES.LOW_BANDWIDTH) {
             this.els.networkBadge.className = 'conn-pill lowdata';
             this.els.networkBadge.textContent = '● తక్కువ డేటా';
-            this.els.offlineInputBar.classList.remove('hidden');
             return;
         }
         if (this.providerStatus.ready) {
             this.els.networkBadge.className = 'conn-pill';
             this.els.networkBadge.textContent = '● ఆన్‌లైన్';
-            this.els.offlineInputBar.classList.add('hidden');
         } else {
             this.els.networkBadge.className = 'conn-pill offline';
             this.els.networkBadge.textContent = '● లోకల్ మోడ్';
-            this.els.offlineInputBar.classList.remove('hidden');
         }
     }
 
@@ -510,7 +527,14 @@ class RythuMitraApp {
     async startConversation() {
         if (this.isCallActive) return;
 
-        // 1. Request microphone permission
+        // If offline or backend/Gemini unavailable, run offline voice/text fallback without locking mic in AudioContext
+        if (!navigator.onLine || !this.providerStatus.ready) {
+            this.setAssistantState('idle');
+            this._startOfflineVoiceOrTextFallback();
+            return;
+        }
+
+        // 1. Request microphone permission for live Gemini streaming
         try {
             await this.audio.requestMicAndStart();
             this.els.micPermBadge.textContent = '🎤 మైక్: అనుమతి ఉంది';
@@ -527,12 +551,6 @@ class RythuMitraApp {
         this.els.muteBtn.classList.remove('hidden');
         this.els.endCallBtn.classList.remove('hidden');
         this.els.muteBtn.textContent = '🔇 మ్యూట్';
-
-        if (!navigator.onLine || !this.providerStatus.ready) {
-            this.setAssistantState('idle');
-            this._startOfflineVoiceOrTextFallback();
-            return;
-        }
 
         this._connectWebSocket();
     }

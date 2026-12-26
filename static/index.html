@@ -43,8 +43,8 @@
     <script type="importmap">
     {
         "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+            "three": "/static/vendor/three/three.module.js",
+            "three/addons/": "/static/vendor/three/examples/jsm/"
         }
     }
     </script>
@@ -107,7 +107,7 @@
                         <div id="transcriptList" class="transcript-list"></div>
                     </div>
 
-                    <div id="offlineInputBar" class="text-input-row hidden">
+                    <div id="offlineInputBar" class="text-input-row">
                         <input id="offlineTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి..." autocomplete="off">
                         <button id="offlineSendBtn" class="btn-send" type="button">పంపు</button>
                     </div>
@@ -250,11 +250,31 @@
                             <button id="saveProfileBtn" class="btn-action-primary" type="button">💾 ప్రొఫైల్ సేవ్ చేయి</button>
                         </div>
                         <div class="setting-row">
+                            <div style="flex:1;">
+                                <strong>🌐 ఆన్‌లైన్ సర్వర్ URL (Gemini / Sync)</strong>
+                                <div class="setting-sub">ల్యాప్‌టాప్ లేకుండా ఆన్‌లైన్ Gemini కోసం మీ HTTPS సర్వర్ URL నమోదు చేయండి</div>
+                                <div style="display:flex;gap:6px;margin-top:6px;">
+                                    <input id="backendUrlInput" type="url" placeholder="https://your-server.example.com" style="flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--card-border);background:rgba(4,16,9,0.9);color:var(--text-main);font-size:0.78rem;">
+                                    <button id="saveBackendUrlBtn" class="btn-chip" type="button">సేవ్</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="setting-row">
                             <div>
                                 <strong>📶 తక్కువ డేటా మోడ్ (Low Data)</strong>
                                 <div class="setting-sub">గ్రామీణ 2G/3G నెట్‌వర్క్‌లలో డేటా ఆదా చేస్తుంది</div>
                             </div>
                             <button id="lowDataToggleBtn" class="btn-chip" type="button">ఆఫ్</button>
+                        </div>
+                        <div class="setting-row">
+                            <div style="flex:1;">
+                                <strong>🌐 ఆన్‌లైన్ సర్వర్ URL (Gemini / Sync)</strong>
+                                <div class="setting-sub">ల్యాప్‌టాప్ లేకుండా ఆన్‌లైన్ Gemini కోసం మీ HTTPS సర్వర్ URL నమోదు చేయండి</div>
+                                <div style="display:flex;gap:6px;margin-top:6px;">
+                                    <input id="backendUrlInput" type="url" placeholder="https://your-server.example.com" style="flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--card-border);background:rgba(4,16,9,0.9);color:var(--text-main);font-size:0.78rem;">
+                                    <button id="saveBackendUrlBtn" class="btn-chip" type="button">సేవ్</button>
+                                </div>
+                            </div>
                         </div>
                         <div class="setting-row">
                             <div>

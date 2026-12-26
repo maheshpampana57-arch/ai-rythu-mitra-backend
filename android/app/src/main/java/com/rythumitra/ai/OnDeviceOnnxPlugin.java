@@ -302,14 +302,17 @@ public class OnDeviceOnnxPlugin extends Plugin {
 
                 // Stage 1: Plant presence & quality check
                 JSObject quality = assessStage1Quality(bmp);
+                Log.i(TAG, "Stage1 quality=" + quality.optString("quality_label") + " usable=" + quality.optBoolean("usable_for_crop_id") + " size=" + bmp.getWidth() + "x" + bmp.getHeight());
                 if (!quality.getBoolean("usable_for_crop_id")) {
                     JSObject res = buildNonPlantResponse(quality);
                     call.resolve(res);
                     return;
                 }
 
-                // Preprocess 224x224 RGB NCHW float32 (identical to PyTorch/Python ONNX)
-                scaled = Bitmap.createScaledBitmap(bmp, INPUT_SIZE, INPUT_SIZE, true);
+                // Aspect-preserving square center-crop for tall/wide phone photos before 224x224 resize
+                Bitmap sqBmp = centerCropIfNeeded(bmp);
+                scaled = Bitmap.createScaledBitmap(sqBmp, INPUT_SIZE, INPUT_SIZE, true);
+                if (sqBmp != bmp) sqBmp.recycle();
                 FloatBuffer inputBuf = bitmapToNchwFloatBuffer(scaled);
                 long[] shape = new long[]{1, 3, INPUT_SIZE, INPUT_SIZE};
 
@@ -449,6 +452,19 @@ public class OnDeviceOnnxPlugin extends Plugin {
                 if (bmp != null) bmp.recycle();
             }
         });
+    }
+
+    private static Bitmap centerCropIfNeeded(Bitmap bmp) {
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        int minDim = Math.min(w, h);
+        int maxDim = Math.max(w, h);
+        if (minDim <= 0 || (maxDim / (float) minDim) <= 1.35f) {
+            return bmp;
+        }
+        int x = (w - minDim) / 2;
+        int y = (h - minDim) / 2;
+        return Bitmap.createBitmap(bmp, x, y, minDim, minDim);
     }
 
     private static Bitmap applyExifOrientation(Bitmap bmp, byte[] bytes) {

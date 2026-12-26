@@ -86,7 +86,14 @@ class OnnxCropDiseaseRunner:
 
     @classmethod
     def preprocess_224(cls, image_bytes: bytes) -> np.ndarray:
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((224, 224), Image.LANCZOS)
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        w, h = img.size
+        min_dim, max_dim = min(w, h), max(w, h)
+        if min_dim > 0 and (max_dim / float(min_dim)) > 1.35:
+            left = (w - min_dim) // 2
+            top = (h - min_dim) // 2
+            img = img.crop((left, top, left + min_dim, top + min_dim))
+        img = img.resize((224, 224), Image.LANCZOS)
         arr = np.array(img, dtype=np.float32) / 255.0
         arr = (arr - cls.MEAN) / cls.STD
         chw = np.transpose(arr, (2, 0, 1))

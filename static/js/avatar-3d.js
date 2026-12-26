@@ -185,7 +185,7 @@ export class RythuAvatar3D {
 
     _loadModel() {
         const dracoLoader = new DRACOLoader();
-        dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+        dracoLoader.setDecoderPath('/static/vendor/three/draco/');
 
         const loader = new GLTFLoader();
         loader.setDRACOLoader(dracoLoader);
