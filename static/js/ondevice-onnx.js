@@ -173,11 +173,11 @@ export async function runOnDeviceDiagnosis(blob, cropHint = '') {
         crop_te: CROP_TE[c.crop] || c.crop,
     }));
 
-    if (raw.diagnosis_state === 'non_leaf' || raw.diagnosis_state === 'unknown_crop') {
+    if (raw.diagnosis_state === 'non_leaf' || raw.diagnosis_state === 'unknown_crop' || crop === 'Unknown') {
         const isNonLeaf = raw.diagnosis_state === 'non_leaf';
         const msgTe = isNonLeaf
-            ? (quality.reason_te || 'ఈ ఫోటోలో పంట లేదా ఆకు స్పష్టంగా కనిపించడం లేదు.')
-            : 'ఈ ఫోటోలో పంటను ఖచ్చితంగా గుర్తించలేకపోతున్నాను. దయచేసి మరో స్పష్టమైన ఫోటో పంపండి.';
+            ? (quality.reason_te || 'ఈ ఫోటోలో పంట మొక్క స్పష్టంగా గుర్తించబడలేదు. దయచేసి మొక్క ఆకును దగ్గరగా ఫోటో తీయండి.')
+            : 'ఈ ఫోటోలో పంటను ఖచ్చితంగా గుర్తించలేకపోతున్నాను. దయచేసి కింద ఉన్న పంటలలో మీ పంటను ఎంచుకోండి లేదా స్పష్టమైన ఫోటో పంపండి.';
         return {
             success: true,
             mode: 'offline',
@@ -192,13 +192,13 @@ export async function runOnDeviceDiagnosis(blob, cropHint = '') {
                 identified_crop: 'Unknown',
                 crop_confirmed: false,
                 crop_candidates: cropCandidates,
-                disease: raw.disease_name || 'పంట గుర్తించబడలేదు',
+                disease: isNonLeaf ? 'పంట గుర్తించబడలేదు' : 'పంట నిర్ధారణ అవసరం',
                 crop_health: 'Unable to determine',
                 confidence_percent: raw.confidence_percent ?? 0,
                 confidence_level: 'Uncertain',
                 severity: 'Unknown',
                 is_healthy: false,
-                diagnosis_state: raw.diagnosis_state,
+                diagnosis_state: isNonLeaf ? 'non_leaf' : 'uncertain_crop',
                 uncertain: true,
                 uncertainty_message_te: msgTe,
                 symptoms: msgTe,

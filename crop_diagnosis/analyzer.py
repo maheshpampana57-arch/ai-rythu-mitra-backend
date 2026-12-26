@@ -95,11 +95,29 @@ class CropDiagnosisEngine:
         yellow_px = float(np.sum((r > 120) & (g > 105) & (b < 95) & (r > b * 1.3)) / total)
         brown_px = float(np.sum((r > 75) & (g > 40) & (g < 130) & (b < 90) & (r > g * 1.12)) / total)
         blue_px = float(np.sum((b > r * 1.25) & (b > g * 1.15) & (b > 70)) / total)
+        dark_ui_px = float(np.sum((r < 45) & (g < 55) & (b < 45)) / total)
+        dx = np.abs(arr[:, 1:, :] - arr[:, :-1, :]).mean(axis=2)
+        dy = np.abs(arr[1:, :, :] - arr[:-1, :, :]).mean(axis=2)
+        flat_frac = float(np.mean(dx < 2.2) + np.mean(dy < 2.2)) / 2.0
 
         plant_signal = green_px + yellow_px + brown_px
         is_blurry = sharpness < 11.0
         is_dark = brightness < 55.0
         partially_damaged = (brown_px + yellow_px) > 0.12
+
+        # Reject synthetic UI/screenshots (e.g. dark green app UI or flat text screens)
+        if (dark_ui_px > 0.42 and flat_frac > 0.38) or (flat_frac > 0.55 and green_px < 0.15):
+            return {
+                "stage": 1,
+                "plant_present": False,
+                "usable_for_crop_id": False,
+                "quality_label": "Very Low",
+                "is_blurry": is_blurry,
+                "is_dark": is_dark,
+                "partially_damaged": False,
+                "reason_te": "ఈ ఫోటోలో పంట మొక్క స్పష్టంగా గుర్తించబడలేదు (స్క్రీన్‌షాట్ లేదా ఇతర చిత్రం కావచ్చు). దయచేసి మొక్క ఆకును దగ్గరగా ఫోటో తీయండి.",
+                "metrics": {"w": w, "h": h, "dark_ui": round(dark_ui_px, 3), "flat": round(flat_frac, 3)},
+            }
 
         # Non-plant, selfie, or pitch-black unusable images halt at Stage 1
         if brightness < 8.0 and std_val < 5.0:
@@ -115,8 +133,8 @@ class CropDiagnosisEngine:
                 "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
             }
 
-        # Reject images with almost no plant foliage signal (green, yellow, or necrotic brown leaf tissue)
-        if green_px < 0.04 and yellow_px < 0.08 and brown_px < 0.12:
+        # Reject images with almost no chlorophyll/yellow foliage signal (e.g. soil-only, selfies, walls, objects)
+        if green_px < 0.025 and yellow_px < 0.06:
             return {
                 "stage": 1,
                 "plant_present": False,
@@ -557,17 +575,21 @@ class CropDiagnosisEngine:
         orig_feat = self._extract_visual_features(image_bytes)
         local_crop_id: Dict[str, Any]
         if onnx_crop and onnx_crop.get("candidates"):
-            top_c = onnx_crop["candidates"][0]
+            cands = onnx_crop["candidates"]
+            top_c = cands[0]
             top_conf = float(top_c["confidence_percent"])
+            second_conf = float(cands[1]["confidence_percent"]) if len(cands) > 1 else 0.0
+            margin = top_conf - second_conf
             if crop_hint:
                 ident_crop = crop_hint
                 crop_conf_ok = True
-            elif top_conf < 30.0:
+            elif top_conf < 50.0 or margin < 12.0:
+                # Calibrated OOD / ambiguous crop gate: do not force into disease stage
                 ident_crop = "Unknown"
                 crop_conf_ok = False
             else:
                 ident_crop = top_c["crop"]
-                crop_conf_ok = top_conf >= 45.0
+                crop_conf_ok = True
             local_crop_id = {
                 "identified_crop": ident_crop,
                 "crop_te": CROP_TELUGU_NAMES.get(ident_crop, ident_crop),

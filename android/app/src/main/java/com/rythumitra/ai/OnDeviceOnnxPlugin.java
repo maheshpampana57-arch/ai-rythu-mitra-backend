@@ -3,6 +3,8 @@ package com.rythumitra.ai;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -20,6 +22,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -295,6 +298,7 @@ public class OnDeviceOnnxPlugin extends Plugin {
                     call.reject("చెల్లని లేదా దెబ్బతిన్న ఫోటో ఫైల్.");
                     return;
                 }
+                bmp = applyExifOrientation(bmp, bytes);
 
                 // Stage 1: Plant presence & quality check
                 JSObject quality = assessStage1Quality(bmp);
@@ -324,18 +328,21 @@ public class OnDeviceOnnxPlugin extends Plugin {
                 List<Integer> cropIdx = argsortDesc(cropProbs);
                 int topCropIdx = cropIdx.get(0);
                 float topCropConf = cropProbs[topCropIdx] * 100.0f;
+                float secondCropConf = cropIdx.size() > 1 ? (cropProbs[cropIdx.get(1)] * 100.0f) : 0.0f;
+                float cropMargin = topCropConf - secondCropConf;
 
                 String identifiedCrop;
                 boolean cropConfirmed;
                 if (!cropHint.isEmpty()) {
                     identifiedCrop = cropHint;
                     cropConfirmed = true;
-                } else if (topCropConf < 30.0f) {
+                } else if (topCropConf < 50.0f || cropMargin < 12.0f) {
+                    // Calibrated gate: never run disease classifier on uncertain / OOD crop predictions
                     identifiedCrop = "Unknown";
                     cropConfirmed = false;
                 } else {
                     identifiedCrop = cropClasses.get(topCropIdx);
-                    cropConfirmed = topCropConf >= 45.0f;
+                    cropConfirmed = true;
                 }
 
                 JSArray cropCandidates = new JSArray();
@@ -444,6 +451,25 @@ public class OnDeviceOnnxPlugin extends Plugin {
         });
     }
 
+    private static Bitmap applyExifOrientation(Bitmap bmp, byte[] bytes) {
+        try {
+            ExifInterface exif = new ExifInterface(new ByteArrayInputStream(bytes));
+            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            Matrix m = new Matrix();
+            if (orientation == ExifInterface.ORIENTATION_ROTATE_90) m.postRotate(90);
+            else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) m.postRotate(180);
+            else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) m.postRotate(270);
+            else if (orientation == ExifInterface.ORIENTATION_FLIP_HORIZONTAL) m.preScale(-1, 1);
+            else if (orientation == ExifInterface.ORIENTATION_FLIP_VERTICAL) m.preScale(1, -1);
+            else return bmp;
+            Bitmap rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            if (rotated != bmp) bmp.recycle();
+            return rotated;
+        } catch (Exception e) {
+            return bmp;
+        }
+    }
+
     private FloatBuffer bitmapToNchwFloatBuffer(Bitmap bmp) {
         int[] pixels = new int[INPUT_SIZE * INPUT_SIZE];
         bmp.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE);
@@ -472,14 +498,16 @@ public class OnDeviceOnnxPlugin extends Plugin {
 
         int total = 96 * 96;
         double sumB = 0.0, sumSq = 0.0;
-        int green = 0, yellow = 0, brown = 0, blue = 0;
+        int green = 0, yellow = 0, brown = 0, blue = 0, darkUi = 0;
         double edgeSum = 0.0;
         int[] gray = new int[total];
+        int[] rr = new int[total], gg = new int[total], bb = new int[total];
 
         for (int i = 0; i < total; i++) {
             int r = Color.red(px[i]);
             int g = Color.green(px[i]);
             int b = Color.blue(px[i]);
+            rr[i] = r; gg[i] = g; bb[i] = b;
             double br = (r + g + b) / 3.0;
             sumB += br;
             sumSq += br * br;
@@ -489,7 +517,22 @@ public class OnDeviceOnnxPlugin extends Plugin {
             if (r > 120 && g > 105 && b < 95 && r > b * 1.3) yellow++;
             if (r > 75 && g > 40 && g < 130 && b < 90 && r > g * 1.12) brown++;
             if (b > r * 1.25 && b > g * 1.15 && b > 70) blue++;
+            if (r < 45 && g < 55 && b < 45) darkUi++;
         }
+
+        int flatCount = 0, flatChecks = 0;
+        for (int y = 0; y < 95; y++) {
+            for (int x = 0; x < 95; x++) {
+                int idx = y * 96 + x;
+                double dx = (Math.abs(rr[idx + 1] - rr[idx]) + Math.abs(gg[idx + 1] - gg[idx]) + Math.abs(bb[idx + 1] - bb[idx])) / 3.0;
+                double dy = (Math.abs(rr[idx + 96] - rr[idx]) + Math.abs(gg[idx + 96] - gg[idx]) + Math.abs(bb[idx + 96] - bb[idx])) / 3.0;
+                if (dx < 2.2) flatCount++;
+                if (dy < 2.2) flatCount++;
+                flatChecks += 2;
+            }
+        }
+        double flatFrac = (double) flatCount / Math.max(1, flatChecks);
+        double darkUiFrac = (double) darkUi / total;
 
         for (int y = 1; y < 95; y++) {
             for (int x = 1; x < 95; x++) {
@@ -515,11 +558,15 @@ public class OnDeviceOnnxPlugin extends Plugin {
         String reasonTe = "మొక్క/ఆకు గుర్తించబడింది.";
         String qLabel;
 
-        if (brightness < 8.0 && std < 5.0) {
+        if ((darkUiFrac > 0.42 && flatFrac > 0.38) || (flatFrac > 0.55 && greenFrac < 0.15)) {
+            usable = false;
+            qLabel = "Very Low";
+            reasonTe = "ఈ ఫోటోలో పంట మొక్క స్పష్టంగా గుర్తించబడలేదు (స్క్రీన్‌షాట్ లేదా ఇతర చిత్రం కావచ్చు). దయచేసి మొక్క ఆకును దగ్గరగా ఫోటో తీయండి.";
+        } else if (brightness < 8.0 && std < 5.0) {
             usable = false;
             qLabel = "Very Low";
             reasonTe = "ఫోటో పూర్తిగా చీకటిగా ఉంది. దయచేసి వెలుతురులో ఫోటో తీయండి.";
-        } else if (greenFrac < 0.04 && yellowFrac < 0.08 && brownFrac < 0.12) {
+        } else if (greenFrac < 0.025 && yellowFrac < 0.06) {
             usable = false;
             qLabel = "Very Low";
             reasonTe = "ఈ ఫోటోలో పంట లేదా ఆకు స్పష్టంగా కనిపించడం లేదు. దయచేసి పంట ఆకును దగ్గరగా ఫోటో తీయండి.";

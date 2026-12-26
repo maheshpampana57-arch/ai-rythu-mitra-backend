@@ -1,0 +1,434 @@
+{
+  "supported_crops": [
+    {
+      "true_crop": "Banana",
+      "pred_crop": "Banana",
+      "crop_conf": 85.65,
+      "disease": "Healthy",
+      "dis_conf": 45.35,
+      "quality": "Low",
+      "status": "healthy",
+      "ms": 256.4
+    },
+    {
+      "true_crop": "Banana",
+      "pred_crop": "Banana",
+      "crop_conf": 88.44,
+      "disease": "Segatoka",
+      "dis_conf": 82.95,
+      "quality": "Low",
+      "status": "uncertain",
+      "ms": 29.5
+    },
+    {
+      "true_crop": "Banana",
+      "pred_crop": "Banana",
+      "crop_conf": 75.88,
+      "disease": "Xamthomonas",
+      "dis_conf": 99.2,
+      "quality": "Low",
+      "status": "uncertain",
+      "ms": 23.5
+    },
+    {
+      "true_crop": "Banana",
+      "pred_crop": "Banana",
+      "crop_conf": 91.26,
+      "disease": "Segatoka",
+      "dis_conf": 97.45,
+      "quality": "Low",
+      "status": "uncertain",
+      "ms": 16.8
+    },
+    {
+      "true_crop": "Banana",
+      "pred_crop": "Banana",
+      "crop_conf": 86.84,
+      "disease": "Xamthomonas",
+      "dis_conf": 92.96,
+      "quality": "Low",
+      "status": "uncertain",
+      "ms": 22.6
+    },
+    {
+      "true_crop": "Chilli",
+      "pred_crop": "Chilli",
+      "crop_conf": 85.36,
+      "disease": "Nutritional",
+      "dis_conf": 59.87,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 16.1
+    },
+    {
+      "true_crop": "Chilli",
+      "pred_crop": "Chilli",
+      "crop_conf": 90.93,
+      "disease": "Powdery Mildew",
+      "dis_conf": 93.87,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 18.4
+    },
+    {
+      "true_crop": "Chilli",
+      "pred_crop": "Chilli",
+      "crop_conf": 84.5,
+      "disease": "Mites And Trips",
+      "dis_conf": 67.54,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 23.5
+    },
+    {
+      "true_crop": "Chilli",
+      "pred_crop": "Chilli",
+      "crop_conf": 92.84,
+      "disease": "Powdery Mildew",
+      "dis_conf": 99.87,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 17.9
+    },
+    {
+      "true_crop": "Chilli",
+      "pred_crop": "Chilli",
+      "crop_conf": 97.48,
+      "disease": "Powdery Mildew",
+      "dis_conf": 99.07,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 22.0
+    },
+    {
+      "true_crop": "Cotton",
+      "pred_crop": "Cotton",
+      "crop_conf": 68.5,
+      "disease": "Bacterial Blight",
+      "dis_conf": 93.71,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 49.4
+    },
+    {
+      "true_crop": "Cotton",
+      "pred_crop": "Cotton",
+      "crop_conf": 81.06,
+      "disease": "Bacterial Blight",
+      "dis_conf": 98.23,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 47.3
+    },
+    {
+      "true_crop": "Cotton",
+      "pred_crop": "Cotton",
+      "crop_conf": 74.78,
+      "disease": "Bacterial Blight",
+      "dis_conf": 96.81,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 60.2
+    },
+    {
+      "true_crop": "Cotton",
+      "pred_crop": "Cotton",
+      "crop_conf": 78.35,
+      "disease": "Healthy",
+      "dis_conf": 98.13,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 55.6
+    },
+    {
+      "true_crop": "Cotton",
+      "pred_crop": "Cotton",
+      "crop_conf": 79.01,
+      "disease": "Bacterial Blight",
+      "dis_conf": 94.54,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 74.3
+    },
+    {
+      "true_crop": "Groundnut",
+      "pred_crop": "Groundnut",
+      "crop_conf": 85.9,
+      "disease": "Rust",
+      "dis_conf": 97.63,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 870.5
+    },
+    {
+      "true_crop": "Groundnut",
+      "pred_crop": "Groundnut",
+      "crop_conf": 86.43,
+      "disease": "Rosette",
+      "dis_conf": 97.84,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 806.6
+    },
+    {
+      "true_crop": "Groundnut",
+      "pred_crop": "Groundnut",
+      "crop_conf": 85.1,
+      "disease": "Alternaria Leaf Spot",
+      "dis_conf": 97.03,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 791.6
+    },
+    {
+      "true_crop": "Groundnut",
+      "pred_crop": "Groundnut",
+      "crop_conf": 85.13,
+      "disease": "Rosette",
+      "dis_conf": 92.25,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 754.5
+    },
+    {
+      "true_crop": "Groundnut",
+      "pred_crop": "Groundnut",
+      "crop_conf": 89.41,
+      "disease": "Alternaria Leaf Spot",
+      "dis_conf": 98.85,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 848.3
+    },
+    {
+      "true_crop": "Maize",
+      "pred_crop": "Maize",
+      "crop_conf": 60.82,
+      "disease": "Healthy",
+      "dis_conf": 98.5,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 14.7
+    },
+    {
+      "true_crop": "Maize",
+      "pred_crop": "Maize",
+      "crop_conf": 78.89,
+      "disease": "Healthy",
+      "dis_conf": 99.08,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 17.3
+    },
+    {
+      "true_crop": "Maize",
+      "pred_crop": "Maize",
+      "crop_conf": 72.74,
+      "disease": "Healthy",
+      "dis_conf": 98.68,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 24.0
+    },
+    {
+      "true_crop": "Maize",
+      "pred_crop": "Maize",
+      "crop_conf": 86.0,
+      "disease": "Common Rust",
+      "dis_conf": 99.52,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 17.5
+    },
+    {
+      "true_crop": "Maize",
+      "pred_crop": "Maize",
+      "crop_conf": 84.33,
+      "disease": "Northern Leaf Blight",
+      "dis_conf": 69.44,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 10.9
+    },
+    {
+      "true_crop": "Rice",
+      "pred_crop": "Rice",
+      "crop_conf": 94.48,
+      "disease": "Leaf Blast",
+      "dis_conf": 99.9,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 16.2
+    },
+    {
+      "true_crop": "Rice",
+      "pred_crop": "Rice",
+      "crop_conf": 95.34,
+      "disease": "Leaf Blast",
+      "dis_conf": 99.27,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 13.8
+    },
+    {
+      "true_crop": "Rice",
+      "pred_crop": "Rice",
+      "crop_conf": 97.49,
+      "disease": "Bacterial Leaf Blight",
+      "dis_conf": 96.83,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 25.3
+    },
+    {
+      "true_crop": "Rice",
+      "pred_crop": "Rice",
+      "crop_conf": 97.03,
+      "disease": "Bacterial Leaf Blight",
+      "dis_conf": 74.41,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 17.6
+    },
+    {
+      "true_crop": "Rice",
+      "pred_crop": "Rice",
+      "crop_conf": 90.11,
+      "disease": "Bacterial Leaf Blight",
+      "dis_conf": 97.87,
+      "quality": "Good",
+      "status": "recognized_disease",
+      "ms": 20.8
+    },
+    {
+      "true_crop": "Tomato",
+      "pred_crop": "Tomato",
+      "crop_conf": 96.5,
+      "disease": "Healthy",
+      "dis_conf": 87.69,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 72.8
+    },
+    {
+      "true_crop": "Tomato",
+      "pred_crop": "Tomato",
+      "crop_conf": 92.96,
+      "disease": "Healthy",
+      "dis_conf": 56.76,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 52.7
+    },
+    {
+      "true_crop": "Tomato",
+      "pred_crop": "Tomato",
+      "crop_conf": 94.04,
+      "disease": "Healthy",
+      "dis_conf": 96.71,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 67.2
+    },
+    {
+      "true_crop": "Tomato",
+      "pred_crop": "Tomato",
+      "crop_conf": 94.08,
+      "disease": "Healthy",
+      "dis_conf": 97.43,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 205.2
+    },
+    {
+      "true_crop": "Tomato",
+      "pred_crop": "Tomato",
+      "crop_conf": 86.59,
+      "disease": "Healthy",
+      "dis_conf": 68.84,
+      "quality": "Good",
+      "status": "healthy",
+      "ms": 210.8
+    }
+  ],
+  "banana_vs_maize": {
+    "banana_ok": 5,
+    "banana_total": 5,
+    "maize_ok": 5,
+    "maize_total": 5
+  },
+  "non_plant_and_ood": [
+    {
+      "case": "screenshot:media_1798215284887_518c153f.jpg",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    },
+    {
+      "case": "screenshot:media_1798215284890_458e0ffc.jpg",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    },
+    {
+      "case": "synthetic_text_document",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    },
+    {
+      "case": "soil_only",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    },
+    {
+      "case": "blue_sky",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    },
+    {
+      "case": "pitch_dark",
+      "stage_completed": 1,
+      "pred_crop": "Unknown",
+      "status": "non_leaf",
+      "rejected_safely": true
+    }
+  ],
+  "quality_tests": [
+    {
+      "case": "clear_original",
+      "quality": "Low",
+      "pred_crop": "Banana",
+      "disease": "Healthy",
+      "uncertain": true
+    },
+    {
+      "case": "blurry",
+      "quality": "Medium",
+      "pred_crop": "Unknown",
+      "disease": "పంట గుర్తించబడలేదు",
+      "uncertain": true
+    },
+    {
+      "case": "dark",
+      "quality": "Very Low",
+      "pred_crop": "Unknown",
+      "disease": "పంట గుర్తించబడలేదు",
+      "uncertain": true
+    },
+    {
+      "case": "rotated_90",
+      "quality": "Low",
+      "pred_crop": "Banana",
+      "disease": "Xamthomonas",
+      "uncertain": true
+    }
+  ]
+}

@@ -59,6 +59,8 @@ class RythuMitraApp {
         this.cameraStream = null;
         this.capturedBlob = null;
         this.pendingCameraReason = '';
+        this._activeDiagnosisReqId = 0;
+        this._previewObjectUrl = null;
 
         this.els = {};
     }
@@ -841,8 +843,17 @@ class RythuMitraApp {
     }
 
     closeCameraModal() {
+        this._activeDiagnosisReqId++;
         this._stopCameraStream();
+        this.capturedBlob = null;
+        this.compressedInfo = null;
+        if (this._previewObjectUrl) {
+            URL.revokeObjectURL(this._previewObjectUrl);
+            this._previewObjectUrl = null;
+        }
+        if (this.els.capturedPreviewImg) this.els.capturedPreviewImg.src = '';
         this.els.cameraModal.classList.add('hidden');
+        this.els.cameraResultView.classList.add('hidden');
         this.setAssistantState(this.isCallActive ? 'listening' : 'idle');
     }
 
@@ -912,10 +923,13 @@ class RythuMitraApp {
     }
 
     async _handleGalleryFile(file) {
+        this._activeDiagnosisReqId++;
         this._stopCameraStream();
         this.capturedBlob = file;
         this.uploader.lastUploadedHash = null;
         this.els.galleryFileInput.value = '';
+        this.els.cameraResultView.classList.add('hidden');
+        this.els.visualContextPanel?.classList.add('hidden');
         this.switchTab('diagnosis');
         this.els.cameraModal.classList.remove('hidden');
         await this._prepareCompressedPreview(file);
@@ -932,7 +946,9 @@ class RythuMitraApp {
         const isLowBw = this.networkManager?.mode === NETWORK_MODES.LOW_BANDWIDTH;
         const info = await compressLeafImage(rawBlob, isLowBw);
         this.compressedInfo = info;
-        this.els.capturedPreviewImg.src = URL.createObjectURL(info.blob);
+        if (this._previewObjectUrl) URL.revokeObjectURL(this._previewObjectUrl);
+        this._previewObjectUrl = URL.createObjectURL(info.blob);
+        this.els.capturedPreviewImg.src = this._previewObjectUrl;
         if (this.els.uploadSizeInfo) {
             this.els.uploadSizeInfo.textContent = `అంచనా సైజు: ${info.compressedKB} KB (అసలు: ${info.originalKB} KB • ${info.width}×${info.height})`;
             this.els.uploadSizeInfo.classList.remove('hidden');
@@ -955,11 +971,13 @@ class RythuMitraApp {
 
     async _submitLeafPhoto() {
         if (!this.capturedBlob) return;
+        const reqId = ++this._activeDiagnosisReqId;
         this.setAssistantState('thinking');
         this.els.confirmPhotoBtn.disabled = true;
         this.els.confirmPhotoBtn.textContent = 'పరీక్షిస్తున్నాము...';
         this.els.cancelUploadBtn?.classList.remove('hidden');
         this.els.uploadProgressWrap?.classList.remove('hidden');
+        this.els.cameraResultView.classList.add('hidden');
         if (this.els.uploadProgressBar) this.els.uploadProgressBar.style.width = '5%';
 
         const mode = this.networkManager?.mode || (navigator.onLine ? NETWORK_MODES.ONLINE : NETWORK_MODES.OFFLINE);
@@ -1005,6 +1023,8 @@ class RythuMitraApp {
             }
         }
 
+        if (reqId !== this._activeDiagnosisReqId) return;
+
         this.els.cancelUploadBtn?.classList.add('hidden');
         this.els.uploadProgressWrap?.classList.add('hidden');
         this.els.confirmPhotoBtn.disabled = false;
@@ -1017,17 +1037,24 @@ class RythuMitraApp {
         }
 
         const pred = result.prediction;
-        this._latestImageHash = result.image_hash || '';
+        this._latestImageHash = result.image_hash || this.compressedInfo?.hash || '';
         this._latestDiagMode = result.mode || (navigator.onLine ? 'online' : 'offline');
         this.sessionMemory.latest_diagnosis = pred;
         if (pred.crop && pred.crop !== 'Unknown') this.sessionMemory.crop_name = pred.crop;
         if (pred.disease) this.sessionMemory.current_problem = pred.disease;
         this._stopCameraStream();
-        this.els.cameraPreviewView.classList.add('hidden');
+        // Keep the selected leaf preview visible above the diagnosis result (never blank!)
+        this.els.cameraVideo.classList.add('hidden');
+        this.els.capturedPreviewImg.classList.remove('hidden');
+        this.els.cameraPreviewView.classList.remove('hidden');
+        this.els.capturePhotoBtn.classList.add('hidden');
+        this.els.confirmPhotoBtn.classList.add('hidden');
+        this.els.retakePhotoBtn.classList.remove('hidden');
         this.els.cameraResultView.classList.remove('hidden');
 
+        const cropDisplay = pred.crop_te ? `${pred.crop_te} (${pred.crop})` : pred.crop;
         this.els.diagnosisSummaryBox.innerHTML = `
-            <div class="diag-title">${pred.crop} — ${pred.disease}</div>
+            <div class="diag-title">${cropDisplay} — ${pred.disease}</div>
             <div class="diag-meta">నిర్ధారణ: <strong>${pred.confidence_percent}%</strong> | తీవ్రత: <strong>${pred.severity}</strong></div>
             <p class="diag-symptoms">${pred.symptoms || ''}</p>
         `;
@@ -1259,6 +1286,17 @@ class RythuMitraApp {
     }
 
     async _confirmCropCandidate(cropName) {
+        const uploadBlob = this.compressedInfo?.blob || this.capturedBlob;
+        if (isOnDeviceOnnxAvailable() && uploadBlob) {
+            try {
+                const res = await runOnDeviceDiagnosis(uploadBlob, cropName);
+                if (res?.prediction) {
+                    this._showVisualContext(res.prediction, 'offline', res.crop_identification, res.top_predictions);
+                    this.showNotice(`${res.prediction.crop_te || cropName} ఆధారంగా నిర్ధారణ అప్‌డేట్ చేయబడింది.`, 'success');
+                    return;
+                }
+            } catch { /* fall through */ }
+        }
         if (!navigator.onLine) {
             this.showNotice(`పంట "${cropName}" గా ఎంచుకోబడింది.`, 'info');
             return;

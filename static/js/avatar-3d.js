@@ -173,11 +173,11 @@ export class RythuAvatar3D {
         this._modelBox.getCenter(center);
 
         // Close human conversational framing: upper chest to ~2cm visual space above top of hair
-        const targetY = this._modelBox.min.y + size.y * 0.825;
-        const distance = aspect < 0.78 ? size.y * 0.45 : size.y * 0.47;
-        const lookY = targetY + 0.025;
+        const targetY = this._modelBox.min.y + size.y * 0.845;
+        const distance = aspect < 0.78 ? size.y * 0.50 : size.y * 0.51;
+        const lookY = targetY + 0.045;
 
-        this._baseCamPos.set(center.x, targetY + 0.035, center.z + Math.max(0.68, distance));
+        this._baseCamPos.set(center.x, targetY + 0.04, center.z + Math.max(0.75, distance));
         this._baseLookAt.set(center.x, lookY, center.z);
         this.camera.position.copy(this._baseCamPos);
         this.camera.lookAt(this._baseLookAt);
