@@ -52,7 +52,7 @@ MODEL_CLASS_NAMES = [
 # ──────────────────────────────────────────
 # Load Knowledge Base
 # ──────────────────────────────────────────
-with open(KB_PATH, "r") as f:
+with open(KB_PATH, "r", encoding="utf-8") as f:
     knowledge_base = json.load(f)
 
 CLASS_NAMES = knowledge_base["classes"]

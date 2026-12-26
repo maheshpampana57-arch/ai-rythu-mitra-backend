@@ -273,15 +273,26 @@ class RythuMitraApp {
         }
         this.els.saveBackendUrlBtn?.addEventListener('click', async () => {
             const val = (this.els.backendUrlInput?.value || '').trim().replace(/\/+$/, '');
-            if (val) {
-                localStorage.setItem('rythu_backend_url', val);
-                this.showNotice(`సర్వర్ URL సేవ్ చేయబడింది: ${val}`, 'success');
-                await this.networkManager?.probe();
-                await this._checkVoiceStatus();
-            } else {
+            if (!val) {
                 localStorage.removeItem('rythu_backend_url');
+                this.providerStatus = { ready: false, has_api_key: false };
                 this.showNotice('సర్వర్ URL క్లియర్ చేయబడింది (లోకల్ మోడ్).', 'info');
                 this._updateNetworkBadge();
+                return;
+            }
+            if (!/^https?:\/\/.+/i.test(val)) {
+                this.showNotice('దయచేసి సరైన https:// సర్వర్ URL నమోదు చేయండి.', 'error');
+                return;
+            }
+            localStorage.setItem('rythu_backend_url', val);
+            await this.networkManager?.probe();
+            await this._checkVoiceStatus();
+            if (this.providerStatus.ready) {
+                this.showNotice(`సర్వర్ & Gemini సిద్ధంగా ఉన్నాయి: ${val}`, 'success');
+            } else if (this.isOnline) {
+                this.showNotice(`సర్వర్ కనెక్ట్ అయింది, కానీ Gemini కీ సిద్ధంగా లేదు.`, 'warning');
+            } else {
+                this.showNotice(`సర్వర్ URL సేవ్ అయింది, కానీ కనెక్ట్ కాలేదు: ${val}`, 'warning');
             }
         });
 
