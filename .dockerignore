@@ -1,0 +1,11 @@
+.venv/
+data/
+android/
+android_www/
+node_modules/
+__pycache__/
+*.pyc
+.git/
+*.pdf
+*.apk
+.env

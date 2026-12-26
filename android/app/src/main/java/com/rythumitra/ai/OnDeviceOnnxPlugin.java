@@ -574,7 +574,7 @@ public class OnDeviceOnnxPlugin extends Plugin {
         String reasonTe = "మొక్క/ఆకు గుర్తించబడింది.";
         String qLabel;
 
-        if ((darkUiFrac > 0.42 && flatFrac > 0.38) || (flatFrac > 0.55 && greenFrac < 0.15)) {
+        if ((darkUiFrac > 0.42 && flatFrac > 0.38) || (flatFrac > 0.78 && greenFrac < 0.08)) {
             usable = false;
             qLabel = "Very Low";
             reasonTe = "ఈ ఫోటోలో పంట మొక్క స్పష్టంగా గుర్తించబడలేదు (స్క్రీన్‌షాట్ లేదా ఇతర చిత్రం కావచ్చు). దయచేసి మొక్క ఆకును దగ్గరగా ఫోటో తీయండి.";
@@ -582,7 +582,7 @@ public class OnDeviceOnnxPlugin extends Plugin {
             usable = false;
             qLabel = "Very Low";
             reasonTe = "ఫోటో పూర్తిగా చీకటిగా ఉంది. దయచేసి వెలుతురులో ఫోటో తీయండి.";
-        } else if (greenFrac < 0.025 && yellowFrac < 0.06) {
+        } else if (greenFrac < 0.015 && yellowFrac < 0.05 && brownFrac < 0.15) {
             usable = false;
             qLabel = "Very Low";
             reasonTe = "ఈ ఫోటోలో పంట లేదా ఆకు స్పష్టంగా కనిపించడం లేదు. దయచేసి పంట ఆకును దగ్గరగా ఫోటో తీయండి.";

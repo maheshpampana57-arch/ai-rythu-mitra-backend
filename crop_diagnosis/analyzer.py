@@ -105,8 +105,8 @@ class CropDiagnosisEngine:
         is_dark = brightness < 55.0
         partially_damaged = (brown_px + yellow_px) > 0.12
 
-        # Reject synthetic UI/screenshots (e.g. dark green app UI or flat text screens)
-        if (dark_ui_px > 0.42 and flat_frac > 0.38) or (flat_frac > 0.55 and green_px < 0.15):
+        # Reject synthetic UI/screenshots (e.g. dark green app UI or flat white text screens)
+        if (dark_ui_px > 0.42 and flat_frac > 0.38) or (flat_frac > 0.78 and green_px < 0.08):
             return {
                 "stage": 1,
                 "plant_present": False,
@@ -133,8 +133,8 @@ class CropDiagnosisEngine:
                 "metrics": {"w": w, "h": h, "brightness": round(brightness, 1), "sharpness": round(sharpness, 1), "plant_signal": round(plant_signal, 2)},
             }
 
-        # Reject images with almost no chlorophyll/yellow foliage signal (e.g. soil-only, selfies, walls, objects)
-        if green_px < 0.025 and yellow_px < 0.06:
+        # Reject images with almost no chlorophyll/yellow/necrotic foliage signal (e.g. soil-only, selfies, walls, objects)
+        if green_px < 0.015 and yellow_px < 0.05 and brown_px < 0.15:
             return {
                 "stage": 1,
                 "plant_present": False,
