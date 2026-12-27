@@ -113,6 +113,16 @@ class RythuMitraApp {
         await this._verifyConnectivity();
         this._refreshServerBadge();
 
+        // Unlock WebView AudioContext on first user interaction anywhere in app
+        const unlockOnce = async () => {
+            if (this.audio) {
+                const st = await this.audio.unlockAudio();
+                this._updateUnlockBanner(st);
+            }
+        };
+        document.addEventListener('pointerdown', unlockOnce, { passive: true });
+        document.addEventListener('touchend', unlockOnce, { passive: true });
+
         const token = getStoredToken();
         if (token && this.isOnline) {
             try {
@@ -309,7 +319,11 @@ class RythuMitraApp {
                     }
                 },
                 onAssistantBands: (bands) => {
-                    this.avatar?.updateAudioEnvelope(bands);
+                    try {
+                        this.avatar?.updateAudioEnvelope(bands);
+                    } catch {
+                        // Never let lip-sync error block audio playback
+                    }
                     this._drawWaveform(bands?.rms || 0);
                 },
                 onPlaybackEnded: () => {
@@ -328,18 +342,39 @@ class RythuMitraApp {
         }
 
         this.audio.ensurePlaybackOnly();
+        const ctxState = await this.audio.unlockAudio();
+        this._updateUnlockBanner(ctxState);
+
+        const vb = window.Capacitor?.Plugins?.VoiceBridge;
+        if (vb) {
+            try {
+                const env = await vb.getEnvironment();
+                if (!env.micGranted) {
+                    await vb.requestMicPermission();
+                }
+            } catch {}
+        }
+
         try {
             await this.audio.requestMicAndStart();
             this.micPermissionGranted = true;
+            this._updateUnlockBanner(this.audio.getMetrics().playCtxState);
         } catch (err) {
             this.micPermissionGranted = false;
             const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
             this._toast(
                 denied
-                    ? 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. మీరు టైప్ చేసి కూడా మాట్లాడవచ్చు.'
+                    ? 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. ప్రొఫైల్ -> యాప్ సెట్టింగ్స్ లో అనుమతి ఇవ్వండి.'
                     : 'మైక్రోఫోన్ అందుబాటులో లేదు. టైప్ చేసి సమాధానం ఇవ్వవచ్చు.'
             );
         }
+    }
+
+    _updateUnlockBanner(ctxState) {
+        const btn = this.$('unlockAudioBtn');
+        if (!btn) return;
+        const needsTap = ctxState && ctxState !== 'running';
+        btn.classList.toggle('hidden', !needsTap);
     }
 
     async _connectGeminiLive({ greetPrompt = '' } = {}) {
@@ -702,6 +737,8 @@ class RythuMitraApp {
 
         loginForm?.addEventListener('submit', async (e) => {
             e.preventDefault();
+            // Unlock AudioContext synchronously inside user submit gesture for Android WebView
+            if (this.audio) this.audio.unlockAudio().catch(() => {});
             const btn = this.$('loginSubmitBtn');
             if (btn?.disabled) return;
             if (!(await this._verifyConnectivity())) return;
@@ -723,6 +760,7 @@ class RythuMitraApp {
 
         regForm?.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (this.audio) this.audio.unlockAudio().catch(() => {});
             const btn = this.$('registerSubmitBtn');
             if (btn?.disabled) return;
             if (!(await this._verifyConnectivity())) return;
@@ -899,6 +937,61 @@ class RythuMitraApp {
         });
 
         // Voice HUD controls
+        this.$('unlockAudioBtn')?.addEventListener('click', async () => {
+            if (!this.audio) await this._initAudioEngine();
+            const st = await this.audio.unlockAudio();
+            this._updateUnlockBanner(st);
+            this._toast(st === 'running' ? 'వాయిస్ & స్పీకర్ సిద్ధం ✅' : `Audio state: ${st}`);
+        });
+        this.$('refreshDiagBtn')?.addEventListener('click', () => this._renderVoiceDiagnostics());
+        this.$('speakerTestBtn')?.addEventListener('click', async () => {
+            const stEl = this.$('voiceTestStatus');
+            try {
+                if (!this.audio) await this._initAudioEngine();
+                await this.audio.playTestTone();
+                if (stEl) stEl.textContent = '✅ స్పీకర్ పరీక్ష టోన్ ప్లే అయింది (523Hz -> 659Hz). మీకు శబ్దం వినిపించిందా?';
+            } catch (err) {
+                if (stEl) stEl.textContent = `❌ స్పీకర్ పరీక్ష విఫలమైంది: ${err.message}`;
+            }
+            this._renderVoiceDiagnostics();
+        });
+        this.$('geminiVoiceTestBtn')?.addEventListener('click', async () => {
+            const stEl = this.$('voiceTestStatus');
+            if (stEl) stEl.textContent = '⏳ Gemini Live తెలుగు వాయిస్ పరీక్షిస్తోంది...';
+            try {
+                if (!this.audio) await this._initAudioEngine();
+                await this.audio.unlockAudio();
+                const beforeChunks = this.audio.getMetrics().chunksReceived;
+                if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) {
+                    await this._connectGeminiLive({
+                        greetPrompt: 'రైతు గారికి నమస్కారం! మీ స్పీకర్ పరీక్ష విజయవంతమైందని తెలుగులో ఒక చిన్న వాక్యం చెప్పండి.',
+                    });
+                } else {
+                    this._sendWsTextPrompt('రైతు గారికి నమస్కారం! మీ స్పీకర్ పరీక్ష విజయవంతమైందని తెలుగులో ఒక చిన్న వాక్యం చెప్పండి.');
+                }
+                setTimeout(() => {
+                    const m = this.audio?.getMetrics() || {};
+                    const delta = (m.chunksReceived || 0) - beforeChunks;
+                    if (stEl) {
+                        stEl.textContent =
+                            delta > 0
+                                ? `✅ Gemini Live నుండి ${delta} ఆడియో చంక్స్ (${m.bytesReceived} bytes) వచ్చాయి!`
+                                : '⚠️ WebSocket కనెక్ట్ అయింది కానీ ఇంకా ఆడియో చంక్స్ రాలేదు.';
+                    }
+                    this._renderVoiceDiagnostics();
+                }, 4500);
+            } catch (err) {
+                if (stEl) stEl.textContent = `❌ Gemini వాయిస్ పరీక్ష విఫలమైంది: ${err.message}`;
+            }
+        });
+        this.$('openAndroidSettingsBtn')?.addEventListener('click', async () => {
+            const vb = window.Capacitor?.Plugins?.VoiceBridge;
+            if (vb) {
+                await vb.openAppSettings();
+            } else {
+                this._toast('బ్రౌజర్ చిరునామా పక్కన ఉన్న లాక్ ఐకాన్ ద్వారా మైక్రోఫోన్ అనుమతి ఇవ్వండి.');
+            }
+        });
         this.$('muteBtn')?.addEventListener('click', () => this._toggleMute());
         this.$('reconnectVoiceBtn')?.addEventListener('click', async () => {
             this.reconnectAttempts = 0;
@@ -1043,6 +1136,7 @@ class RythuMitraApp {
         }
         if (tabName === 'history') this._loadHistory();
         if (tabName === 'farm') this._loadLifecycle();
+        if (tabName === 'profile') this._renderVoiceDiagnostics();
         if (tabName !== 'diagnosis') this._stopCamera();
     }
 
@@ -1364,6 +1458,37 @@ class RythuMitraApp {
         } catch {
             list.innerHTML = '<p class="empty-msg">చరిత్ర పొందడంలో సమస్య వచ్చింది.</p>';
         }
+    }
+
+    async _renderVoiceDiagnostics() {
+        const grid = this.$('voiceDiagGrid');
+        if (!grid) return;
+        const m = this.audio ? this.audio.getMetrics() : {};
+        let env = { platform: window.Capacitor ? 'Android WebView' : 'Mobile Chrome / Web', webViewVersion: navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] || 'unknown', micGranted: this.micPermissionGranted };
+        const vb = window.Capacitor?.Plugins?.VoiceBridge;
+        if (vb) {
+            try { env = await vb.getEnvironment(); } catch {}
+        }
+        const wsState = this.ws ? ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'][this.ws.readyState] : 'NONE';
+        const rows = [
+            ['Platform', env.platform],
+            ['WebView / Chrome', env.webViewVersion || 'unknown'],
+            ['Mic Permission', env.micGranted ? 'Granted' : 'Denied / Prompt'],
+            ['Mic Stream', this.audio?.isCapturing ? 'Active' : 'Inactive'],
+            ['AudioContext (Play)', m.playCtxState || 'none'],
+            ['AudioWorklet', m.workletAvailable ? 'Available' : 'Fallback / Off'],
+            ['WebSocket Status', wsState],
+            ['Gemini Session', this.wsReady ? 'Ready' : 'Not Ready'],
+            ['Audio Chunks', String(m.chunksReceived || 0)],
+            ['Audio Bytes', String(m.bytesReceived || 0)],
+            ['Playback Queue', String(m.queueLength || 0)],
+            ['Playback Started', m.playbackStarted ? 'Yes' : 'No'],
+            ['Last Audio', m.lastAudioResponseAt || 'None'],
+            ['Audio Errors', m.lastError || 'None'],
+        ];
+        grid.innerHTML = rows
+            .map(([k, v]) => `<div class="farm-stat"><small>${k}</small><strong>${v}</strong></div>`)
+            .join('');
     }
 
     _populateProfileUI() {

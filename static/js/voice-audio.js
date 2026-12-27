@@ -55,6 +55,10 @@ export class VoiceAudioEngine {
         this.isMuted = false;
         this.isCapturing = false;
         this.suppressMicWhileSpeaking = true;
+        this.workletAvailable = false;
+        this.lastError = '';
+        this.lastAudioResponseAt = null;
+        this.playbackStarted = false;
 
         // VAD & echo-safe barge-in parameters
         this.speechThreshold = 0.020;
@@ -81,6 +85,7 @@ export class VoiceAudioEngine {
         // Audio stability telemetry
         this.metrics = {
             chunksReceived: 0,
+            bytesReceived: 0,
             chunksPlayed: 0,
             underrunCount: 0,
             droppedStaleChunks: 0,
@@ -92,6 +97,51 @@ export class VoiceAudioEngine {
             bufferDepthMs: 0,
         };
         this._lastChunkAt = 0;
+    }
+
+    async unlockAudio() {
+        this._ensurePlayContext();
+        if (this.playCtx && this.playCtx.state === 'suspended') {
+            try { await this.playCtx.resume(); } catch {}
+        }
+        if (this.captureCtx && this.captureCtx.state === 'suspended') {
+            try { await this.captureCtx.resume(); } catch {}
+        }
+        if (this.playCtx && this.playCtx.state === 'running') {
+            try {
+                const buf = this.playCtx.createBuffer(1, 1, 24000);
+                const src = this.playCtx.createBufferSource();
+                src.buffer = buf;
+                src.connect(this.playCtx.destination);
+                src.start(0);
+            } catch {}
+        }
+        return this.playCtx?.state || 'none';
+    }
+
+    async playTestTone() {
+        const state = await this.unlockAudio();
+        if (!this.playCtx || state !== 'running') {
+            this.lastError = `AudioContext state is ${state}`;
+            throw new Error(this.lastError);
+        }
+        const now = this.playCtx.currentTime;
+        const freqs = [523.25, 659.25];
+        freqs.forEach((freq, idx) => {
+            const osc = this.playCtx.createOscillator();
+            const gain = this.playCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.22);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.22);
+            gain.gain.exponentialRampToValueAtTime(0.28, now + idx * 0.22 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.20);
+            osc.connect(gain);
+            gain.connect(this.analyser || this.playCtx.destination);
+            osc.start(now + idx * 0.22);
+            osc.stop(now + idx * 0.22 + 0.21);
+        });
+        this.playbackStarted = true;
+        return true;
     }
 
     async requestMicAndStart() {
@@ -114,23 +164,31 @@ export class VoiceAudioEngine {
 
         this.sourceNode = this.captureCtx.createMediaStreamSource(this.micStream);
 
+        let workletLoaded = false;
         if (this.captureCtx.audioWorklet) {
-            const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
-            const url = URL.createObjectURL(blob);
-            await this.captureCtx.audioWorklet.addModule(url);
-            URL.revokeObjectURL(url);
+            try {
+                const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+                const url = URL.createObjectURL(blob);
+                await this.captureCtx.audioWorklet.addModule(url);
+                URL.revokeObjectURL(url);
 
-            this.workletNode = new AudioWorkletNode(this.captureCtx, 'pcm-capture-processor');
-            this.workletNode.port.onmessage = (event) => {
-                this._handleFloatSamples(event.data, this.captureCtx.sampleRate);
-            };
-            this.sourceNode.connect(this.workletNode);
-            // Connect to silent gain to keep graph alive without feedback
-            const zeroGain = this.captureCtx.createGain();
-            zeroGain.gain.value = 0;
-            this.workletNode.connect(zeroGain);
-            zeroGain.connect(this.captureCtx.destination);
-        } else {
+                this.workletNode = new AudioWorkletNode(this.captureCtx, 'pcm-capture-processor');
+                this.workletNode.port.onmessage = (event) => {
+                    this._handleFloatSamples(event.data, this.captureCtx.sampleRate);
+                };
+                this.sourceNode.connect(this.workletNode);
+                const zeroGain = this.captureCtx.createGain();
+                zeroGain.gain.value = 0;
+                this.workletNode.connect(zeroGain);
+                zeroGain.connect(this.captureCtx.destination);
+                workletLoaded = true;
+                this.workletAvailable = true;
+            } catch (err) {
+                this.workletAvailable = false;
+                this.lastError = `AudioWorklet fallback: ${err?.message || err}`;
+            }
+        }
+        if (!workletLoaded) {
             const processor = this.captureCtx.createScriptProcessor(2048, 1, 1);
             processor.onaudioprocess = (e) => {
                 this._handleFloatSamples(e.inputBuffer.getChannelData(0), this.captureCtx.sampleRate);
@@ -286,7 +344,19 @@ export class VoiceAudioEngine {
         const depth = this.playCtx && this.nextPlayTime > this.playCtx.currentTime
             ? Math.round((this.nextPlayTime - this.playCtx.currentTime) * 1000)
             : 0;
-        return { ...this.metrics, bufferDepthMs: depth, currentTurnId: this.currentTurnId };
+        return {
+            ...this.metrics,
+            bufferDepthMs: depth,
+            queueLength: this.activeSources.size,
+            currentTurnId: this.currentTurnId,
+            playCtxState: this.playCtx?.state || 'none',
+            captureCtxState: this.captureCtx?.state || 'none',
+            workletAvailable: this.workletAvailable,
+            playbackStarted: this.playbackStarted,
+            isAssistantPlaying: this.isAssistantPlaying,
+            lastError: this.lastError,
+            lastAudioResponseAt: this.lastAudioResponseAt,
+        };
     }
 
     /**
@@ -305,8 +375,14 @@ export class VoiceAudioEngine {
         }
         this._lastChunkAt = nowPerf;
         this.metrics.chunksReceived += 1;
+        this.metrics.bytesReceived += arrayBuffer.byteLength;
+        this.lastAudioResponseAt = new Date().toLocaleTimeString();
+        this.playbackStarted = true;
 
         this._ensurePlayContext();
+        if (this.playCtx && this.playCtx.state === 'suspended') {
+            this.playCtx.resume().catch(() => {});
+        }
         // Ensure even byte alignment for Int16Array decoding
         const usableBytes = arrayBuffer.byteLength - (arrayBuffer.byteLength % 2);
         const int16 = new Int16Array(arrayBuffer, 0, usableBytes / 2);
