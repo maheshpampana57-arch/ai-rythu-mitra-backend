@@ -193,14 +193,26 @@ class CropDiagnosisEngine:
             "}"
         )
 
-        resp = client.models.generate_content(
-            model=self.vision_model,
-            contents=[types.Part.from_bytes(data=vision_bytes, mime_type="image/jpeg"), prompt],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.1,
-            ),
-        )
+        last_exc = None
+        resp = None
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(
+                    model=self.vision_model,
+                    contents=[types.Part.from_bytes(data=vision_bytes, mime_type="image/jpeg"), prompt],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.1,
+                    ),
+                )
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0:
+                    import time
+                    time.sleep(0.8)
+        if resp is None:
+            raise last_exc
         p = json.loads(resp.text)
         kb_key = p.get("kb_class_match")
         kb_info = self.diseases.get(kb_key, {}) if kb_key else {}

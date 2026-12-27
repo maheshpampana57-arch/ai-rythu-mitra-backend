@@ -152,7 +152,20 @@ class FarmerHistoryStore:
         record_id: int,
         selected_treatment: str,
         follow_up_notes: str = "",
+        farmer_id: Optional[str] = None,
     ) -> bool:
+        if farmer_id:
+            return (
+                self.db.execute(
+                    """
+                    UPDATE diagnosis_history
+                    SET selected_treatment = ?, follow_up_notes = ?
+                    WHERE id = ? AND farmer_id = ?
+                    """,
+                    (selected_treatment, follow_up_notes, record_id, farmer_id),
+                )
+                > 0
+            )
         return (
             self.db.execute(
                 """

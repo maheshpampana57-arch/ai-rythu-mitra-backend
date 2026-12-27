@@ -346,6 +346,7 @@ async def update_treatment_choice(
         record_id=payload.record_id,
         selected_treatment=payload.selected_treatment,
         follow_up_notes=payload.follow_up_notes,
+        farmer_id=user["id"],
     )
     return {"success": ok}
 

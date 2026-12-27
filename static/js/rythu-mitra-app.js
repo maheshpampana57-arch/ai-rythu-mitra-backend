@@ -48,6 +48,7 @@ class RythuMitraApp {
         this.cameraStream = null;
         this.latestPrediction = null;
         this.chatHistory = [];
+        this.isAnalyzing = false;
         this.speakEnvelopeTimer = null;
 
         this.$ = (id) => document.getElementById(id);
@@ -202,8 +203,11 @@ class RythuMitraApp {
 
         loginForm?.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const btn = this.$('loginSubmitBtn');
+            if (btn?.disabled) return;
             if (!(await this._verifyConnectivity())) return;
             this._setAuthAlert('');
+            if (btn) btn.disabled = true;
             try {
                 const res = await loginAccount(
                     this.$('loginIdentifier').value,
@@ -213,13 +217,18 @@ class RythuMitraApp {
                 await this._enterAuthenticatedApp(res.user, res.profile);
             } catch (err) {
                 this._setAuthAlert(err.message);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         });
 
         regForm?.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const btn = this.$('registerSubmitBtn');
+            if (btn?.disabled) return;
             if (!(await this._verifyConnectivity())) return;
             this._setAuthAlert('');
+            if (btn) btn.disabled = true;
             try {
                 const res = await registerAccount({
                     farmer_name: this.$('regName').value,
@@ -232,6 +241,8 @@ class RythuMitraApp {
                 await this._enterAuthenticatedApp(res.user, res.profile);
             } catch (err) {
                 this._setAuthAlert(err.message);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         });
 
@@ -638,6 +649,10 @@ class RythuMitraApp {
             }
         };
 
+        ws.onerror = () => {
+            this._toast('వాయిస్ సర్వర్ కనెక్షన్ విఫలమైంది. దయచేసి మళ్ళీ ప్రయత్నించండి.');
+        };
+
         ws.onclose = () => {
             if (this.callActive) this._stopVoiceCall();
         };
@@ -782,9 +797,12 @@ class RythuMitraApp {
     }
 
     async _analyzeCrop() {
-        if (!this.selectedFile) return;
+        if (!this.selectedFile || this.isAnalyzing) return;
         if (!(await this._verifyConnectivity())) return;
 
+        this.isAnalyzing = true;
+        const analyzeBtn = this.$('analyzeCropBtn');
+        if (analyzeBtn) analyzeBtn.disabled = true;
         this.$('diagLoader')?.classList.remove('hidden');
         this.$('diagnosisResultCard')?.classList.add('hidden');
 
@@ -795,7 +813,7 @@ class RythuMitraApp {
 
             const res = await authFetch('/predict', { method: 'POST', body: fd });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || 'Diagnosis failed');
+            if (!res.ok) throw new Error(data.detail || 'పంట విశ్లేషణ విఫలమైంది. దయచేసి మళ్ళీ ప్రయత్నించండి.');
 
             this.latestPrediction = data.prediction;
             this._renderDiagnosisResult(data);
@@ -813,6 +831,8 @@ class RythuMitraApp {
         } catch (err) {
             this._toast(err.message);
         } finally {
+            this.isAnalyzing = false;
+            if (analyzeBtn) analyzeBtn.disabled = false;
             this.$('diagLoader')?.classList.add('hidden');
         }
     }
