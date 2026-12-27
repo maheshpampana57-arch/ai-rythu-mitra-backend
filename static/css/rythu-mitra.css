@@ -649,6 +649,22 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 .empty-msg { color: var(--text-muted); font-size: 0.86rem; }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.server-badge {
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+.server-badge.connected { background: #d1fae5; color: #065f46; }
+.server-badge.connecting { background: #fef3c7; color: #92400e; }
+.server-badge.disconnected { background: #fee2e2; color: #991b1b; }
+
+.server-btn-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
 .account-danger-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 
 /* ─── Bottom Navigation ─── */

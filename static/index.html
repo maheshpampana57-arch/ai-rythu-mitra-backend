@@ -147,9 +147,11 @@
                 </form>
 
                 <div class="auth-footer-links">
-                    <button id="openTermsBtn" class="link-btn muted" type="button">నిబంధనలు (Terms)</button>
+                    <button id="openServerSettingsBtn" class="link-btn" type="button">🌐 సర్వర్ సెట్టింగ్స్</button>
                     <span>•</span>
-                    <button id="openPrivacyBtn" class="link-btn muted" type="button">గోప్యతా విధానం (Privacy)</button>
+                    <button id="openTermsBtn" class="link-btn muted" type="button">నిబంధనలు</button>
+                    <span>•</span>
+                    <button id="openPrivacyBtn" class="link-btn muted" type="button">గోప్యత</button>
                 </div>
             </div>
         </div>
@@ -254,9 +256,8 @@
                     </div>
 
                     <div class="voice-controls-bar">
-                        <button id="startCallBtn" class="btn-voice-primary" type="button">🎙️ మాట్లాడండి</button>
-                        <button id="muteBtn" class="btn-voice-secondary hidden" type="button">🔇 మ్యూట్</button>
-                        <button id="endCallBtn" class="btn-voice-danger hidden" type="button">📞 ఆపు</button>
+                        <button id="muteBtn" class="btn-voice-primary" type="button">🎙️ వింటున్నాను (మ్యూట్)</button>
+                        <button id="reconnectVoiceBtn" class="btn-voice-secondary" type="button">🔄 రీకనెక్ట్</button>
                         <button id="quickDiagBtn" class="btn-voice-secondary" type="button">📷 పంట పరీక్ష</button>
                     </div>
                 </div>
@@ -416,15 +417,21 @@
                     </div>
 
                     <div class="section-card">
-                        <h2 class="card-title">🌐 ఆన్‌లైన్ సర్వర్ సెట్టింగ్స్</h2>
-                        <div class="field-group">
-                            <label for="backendUrlInput">Backend HTTPS URL</label>
-                            <div class="inline-form">
-                                <input id="backendUrlInput" type="url" value="https://ai-rythu-mitra-backend.onrender.com">
-                                <button id="saveBackendUrlBtn" class="btn-emerald-sm" type="button">సేవ్</button>
-                            </div>
+                        <div class="card-header-flex">
+                            <h2 class="card-title">🌐 ఆన్‌లైన్ సర్వర్ సెట్టింగ్స్ (Server Connection)</h2>
+                            <span id="serverStatusBadge" class="server-badge disconnected">Disconnected</span>
                         </div>
-                        <div class="account-danger-row">
+                        <div class="field-group">
+                            <label for="backendUrlInput">Online Server URL (HTTPS)</label>
+                            <input id="backendUrlInput" type="url" value="https://ai-rythu-mitra-backend.onrender.com">
+                        </div>
+                        <div class="server-btn-row">
+                            <button id="saveBackendUrlBtn" class="btn-emerald-sm" type="button">💾 సేవ్ (Save)</button>
+                            <button id="testBackendUrlBtn" class="btn-outline" type="button">🔌 కనెక్షన్ పరీక్ష</button>
+                            <button id="retryBackendUrlBtn" class="btn-outline" type="button">🔄 మళ్ళీ ప్రయత్నించు</button>
+                        </div>
+                        <p id="serverStatusMsg" class="card-desc" style="margin-top:8px;margin-bottom:0;"></p>
+                        <div class="account-danger-row" style="margin-top:14px;">
                             <button id="logoutBtn" class="btn-outline" type="button">🚪 లాగ్ అవుట్ (Logout)</button>
                             <button id="deleteAccountBtn" class="btn-danger-outline" type="button">🗑️ ఖాతా తొలగించు</button>
                         </div>

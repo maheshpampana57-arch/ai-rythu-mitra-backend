@@ -1,10 +1,66 @@
 /**
- * AI Rythu Mitra — Authentication & Farmer Profile API Client (Milestone 13)
- * Handles secure token persistence, authenticated API calls, and online checks.
+ * AI Rythu Mitra — Authentication, Server URL & Farmer Profile API Client (Milestone 13.4)
  */
 
 const TOKEN_KEY = 'rythu_auth_token';
 const REMEMBER_KEY = 'rythu_auth_remember';
+const BACKEND_URL_KEY = 'rythu_backend_url';
+export const DEFAULT_BACKEND_URL = 'https://ai-rythu-mitra-backend.onrender.com';
+
+export function isCapacitorRuntime() {
+    return (
+        Boolean(window.Capacitor) ||
+        (window.location.hostname === 'localhost' && window.location.port !== '8000' && window.location.port !== '8015')
+    );
+}
+
+export function getBackendBaseUrl() {
+    const saved = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '');
+    if (/^https?:\/\/.+/i.test(saved)) return saved;
+    if (isCapacitorRuntime()) return DEFAULT_BACKEND_URL;
+    return window.location.origin;
+}
+
+export function setBackendBaseUrl(url) {
+    const clean = (url || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/.+/i.test(clean)) {
+        throw new Error('దయచేసి సరైన https:// సర్వర్ URL నమోదు చేయండి.');
+    }
+    localStorage.setItem(BACKEND_URL_KEY, clean);
+    return clean;
+}
+
+export function getVoiceWsUrl(token = '') {
+    const base = getBackendBaseUrl();
+    const wsBase = base.replace(/^http/i, 'ws');
+    const q = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${wsBase}/ws/voice${q}`;
+}
+
+export async function testBackendConnection(customUrl = null) {
+    const base = customUrl ? customUrl.trim().replace(/\/+$/, '') : getBackendBaseUrl();
+    if (!/^https?:\/\/.+/i.test(base)) {
+        return { connected: false, error: 'Invalid URL format' };
+    }
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 9000);
+    try {
+        const [healthRes, voiceRes] = await Promise.all([
+            fetch(`${base}/api/health`, { cache: 'no-store', signal: ctrl.signal }),
+            fetch(`${base}/api/voice/status`, { cache: 'no-store', signal: ctrl.signal }),
+        ]);
+        clearTimeout(tid);
+        if (!healthRes.ok) {
+            return { connected: false, error: `HTTP ${healthRes.status}` };
+        }
+        const health = await healthRes.json();
+        const voiceStatus = voiceRes.ok ? await voiceRes.json() : {};
+        return { connected: health.status === 'ok', health, voiceStatus, baseUrl: base };
+    } catch (err) {
+        clearTimeout(tid);
+        return { connected: false, error: err?.message || 'Connection failed', baseUrl: base };
+    }
+}
 
 export function getStoredToken() {
     return (
@@ -37,16 +93,19 @@ export async function authFetch(url, options = {}) {
     if (token && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${token}`);
     }
-    const res = await fetch(url, { ...options, headers });
-    return res;
+    const target = url.startsWith('http') ? url : `${getBackendBaseUrl()}${url}`;
+    return await fetch(target, { ...options, headers });
 }
 
 export async function checkOnlineConnectivity() {
     if (!navigator.onLine) return false;
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 5000);
+    const tid = setTimeout(() => ctrl.abort(), 8000);
     try {
-        const res = await fetch('/api/ping', { cache: 'no-store', signal: ctrl.signal });
+        const res = await fetch(`${getBackendBaseUrl()}/api/health`, {
+            cache: 'no-store',
+            signal: ctrl.signal,
+        });
         clearTimeout(tid);
         return res.ok;
     } catch {
@@ -68,7 +127,7 @@ export async function restoreSession() {
 }
 
 export async function loginAccount(identifier, password, remember = true) {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(`${getBackendBaseUrl()}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
@@ -80,7 +139,7 @@ export async function loginAccount(identifier, password, remember = true) {
 }
 
 export async function registerAccount({ farmer_name, phone_number, email, password, confirm_password }) {
-    const res = await fetch('/api/auth/register', {
+    const res = await fetch(`${getBackendBaseUrl()}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -98,7 +157,7 @@ export async function registerAccount({ farmer_name, phone_number, email, passwo
 }
 
 export async function resetPasswordAccount({ phone_number, email, new_password }) {
-    const res = await fetch('/api/auth/forgot-password', {
+    const res = await fetch(`${getBackendBaseUrl()}/api/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -116,7 +175,7 @@ export async function logoutAccount() {
     try {
         await authFetch('/api/auth/logout', { method: 'POST' });
     } catch {
-        // Ignore network failure on logout, always clear local token
+        // Ignore
     }
     clearStoredToken();
 }

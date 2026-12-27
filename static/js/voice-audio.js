@@ -54,6 +54,7 @@ export class VoiceAudioEngine {
 
         this.isMuted = false;
         this.isCapturing = false;
+        this.suppressMicWhileSpeaking = true;
 
         // VAD & echo-safe barge-in parameters
         this.speechThreshold = 0.020;
@@ -148,6 +149,11 @@ export class VoiceAudioEngine {
         return true;
     }
 
+    ensurePlaybackOnly() {
+        this._ensurePlayContext();
+        this._startAssistantMeter();
+    }
+
     _ensurePlayContext() {
         if (!this.playCtx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -184,6 +190,10 @@ export class VoiceAudioEngine {
         const now = performance.now();
         const echoProtected = this.isAssistantPlaying || (now - this.lastAssistantAudioAt < this.echoGuardMs);
         if (echoProtected) {
+            if (this.suppressMicWhileSpeaking) {
+                // Stop upstream mic capture while assistant is speaking to prevent feedback
+                return;
+            }
             if (rms >= this.bargeInThreshold) {
                 this._bargeInFrames += 1;
                 if (this._bargeInFrames >= this.bargeInConsecutiveRequired && !this.isSpeakingUser) {

@@ -119,11 +119,31 @@ export class RythuAvatar3D {
         this.container.innerHTML = '';
         this.container.appendChild(this.renderer.domElement);
 
+        this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            this._paused = true;
+        });
+        this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+            this._paused = false;
+            this.resize();
+        });
+
         this._setupLighting();
         this._setupResize();
         document.addEventListener('visibilitychange', this._onVisChange);
         this._loadModel();
         this._animate();
+    }
+
+    resize() {
+        if (!this.renderer || !this.camera || !this.container) return;
+        const w = this.container.clientWidth || window.innerWidth;
+        const h = this.container.clientHeight || window.innerHeight;
+        if (w === 0 || h === 0) return;
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(w, h);
+        this._frameCameraForAspect(w / h);
     }
 
     _setupLighting() {
@@ -145,17 +165,7 @@ export class RythuAvatar3D {
     }
 
     _setupResize() {
-        const handleResize = () => {
-            if (!this.renderer || !this.camera || !this.container) return;
-            const w = this.container.clientWidth || window.innerWidth;
-            const h = this.container.clientHeight || window.innerHeight;
-            if (w === 0 || h === 0) return;
-
-            this.camera.aspect = w / h;
-            this.camera.updateProjectionMatrix();
-            this.renderer.setSize(w, h);
-            this._frameCameraForAspect(w / h);
-        };
+        const handleResize = () => this.resize();
 
         if (typeof ResizeObserver !== 'undefined') {
             this._resizeObserver = new ResizeObserver(handleResize);

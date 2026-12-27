@@ -150,6 +150,14 @@ export class ConversationalOnboarding {
     submitAnswer(value) {
         const q = this.currentQuestion();
         const clean = (value || '').trim();
+        const low = clean.toLowerCase();
+        if (low === 'skip' || clean.includes('దాటవేయ') || clean.includes('స్కిప్')) {
+            return this.skipCurrent();
+        }
+        if (low === 'back' || clean.includes('వెనుకకు') || clean.includes('బ్యాక్')) {
+            this.goBack();
+            return { ok: true, done: false, wentBack: true };
+        }
         if (!clean && !q.optional) {
             return { ok: false, errorTe: `దయచేసి ${q.labelTe} వివరాలు చెప్పండి లేదా టైప్ చేయండి.` };
         }
