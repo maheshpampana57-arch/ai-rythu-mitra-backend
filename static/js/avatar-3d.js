@@ -106,7 +106,7 @@ export class RythuAvatar3D {
         const height = this.container.clientHeight || window.innerHeight;
 
         this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 100);
+        this.camera = new THREE.PerspectiveCamera(30, width / height, 0.25, 30);
         this.camera.position.copy(this._baseCamPos);
 
         this.renderer = new THREE.WebGLRenderer({
@@ -239,7 +239,13 @@ export class RythuAvatar3D {
 
                 this.mixer = new THREE.AnimationMixer(this.modelRoot);
                 for (const clip of gltf.animations || []) {
-                    this.clips[clip.name] = this.mixer.clipAction(clip);
+                    // Strip morphTargetInfluences tracks so the GLB clip never flickers against
+                    // EmotionEngine / TeluguLipSyncEngine / natural blinking morph targets.
+                    const safeClip = clip.clone();
+                    safeClip.tracks = safeClip.tracks.filter(
+                        (tr) => !tr.name.includes('morphTargetInfluences')
+                    );
+                    this.clips[clip.name] = this.mixer.clipAction(safeClip);
                 }
 
                 this.setState('idle', true);
