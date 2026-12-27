@@ -90,6 +90,8 @@ async def health_check():
         "online_only": True,
         "gemini_configured": has_gemini,
         "vision_model": diagnosis_engine.vision_model,
+        "database_backend": auth_store.db.backend_name,
+        "persistent_storage": auth_store.db.is_postgres,
     }
 
 

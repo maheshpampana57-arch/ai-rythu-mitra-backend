@@ -95,10 +95,33 @@ class ReferenceVideoService:
         return {"mode": "online", "videos": videos, "note_te": ""}
 
     def _cache_video(self, key: str, item: Dict[str, Any]) -> None:
-        with self.store._connect() as conn:
-            conn.execute(
+        now_iso = datetime.now(timezone.utc).isoformat()
+        existing = self.store.db.fetchone(
+            "SELECT id FROM cached_videos WHERE url = ?", (item["url"],)
+        )
+        if existing:
+            self.store.db.execute(
                 """
-                INSERT OR REPLACE INTO cached_videos (
+                UPDATE cached_videos SET
+                    crop_disease_key = ?, title = ?, thumbnail = ?, channel = ?,
+                    language = ?, relevance = ?, cached_at = ?
+                WHERE url = ?
+                """,
+                (
+                    key,
+                    item["title"],
+                    item.get("thumbnail", ""),
+                    item.get("channel", ""),
+                    item.get("language", ""),
+                    item.get("relevance", ""),
+                    now_iso,
+                    item["url"],
+                ),
+            )
+        else:
+            self.store.db.execute(
+                """
+                INSERT INTO cached_videos (
                     crop_disease_key, title, url, thumbnail, channel, language, relevance, cached_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -110,14 +133,12 @@ class ReferenceVideoService:
                     item.get("channel", ""),
                     item.get("language", ""),
                     item.get("relevance", ""),
-                    datetime.now(timezone.utc).isoformat(),
+                    now_iso,
                 ),
             )
 
     def _get_cached(self, key: str, limit: int) -> List[Dict[str, Any]]:
-        with self.store._connect() as conn:
-            rows = conn.execute(
-                "SELECT title, url, thumbnail, channel, language, relevance FROM cached_videos WHERE crop_disease_key = ? ORDER BY id DESC LIMIT ?",
-                (key, limit),
-            ).fetchall()
-        return [dict(r) for r in rows]
+        return self.store.db.fetchall(
+            "SELECT title, url, thumbnail, channel, language, relevance FROM cached_videos WHERE crop_disease_key = ? ORDER BY id DESC LIMIT ?",
+            (key, limit),
+        )

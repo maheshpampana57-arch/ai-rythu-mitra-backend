@@ -1,102 +1,38 @@
 """
-Farmer-Wise Crop Diagnosis History & Memory Store (SQLite).
-Stores farmer diagnoses, image SHA-256 hashes, selected treatments, follow-up notes,
-and compares new scans against previous scans of the same crop.
+Farmer-Wise Crop Diagnosis History & Memory Store (Milestone 13.1).
+Uses DatabaseBackend (PostgreSQL when DATABASE_URL is configured, SQLite locally).
 """
 
 import json
-import os
-import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from .db import DatabaseBackend
+
 
 class FarmerHistoryStore:
-    """Persistent SQLite store for farmer diagnosis memory & offline sync."""
+    """Persistent store for farmer diagnosis memory & crop history."""
 
-    def __init__(self, db_path: Optional[str] = None) -> None:
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        data_dir = os.path.join(base_dir, "data")
-        os.makedirs(data_dir, exist_ok=True)
-        self.db_path = db_path or os.path.join(data_dir, "rythu_mitra.db")
-        self._init_db()
+    def __init__(self, db_path: Optional[str] = None, db: Optional[DatabaseBackend] = None) -> None:
+        self.db = db or DatabaseBackend(sqlite_path=db_path)
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
-
-    def _init_db(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS diagnosis_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    farmer_id TEXT NOT NULL,
-                    image_hash TEXT NOT NULL,
-                    image_ref TEXT,
-                    crop TEXT NOT NULL,
-                    disease TEXT NOT NULL,
-                    class_name TEXT,
-                    confidence_percent REAL,
-                    severity TEXT,
-                    diagnosis_state TEXT,
-                    symptoms TEXT,
-                    treatment_json TEXT,
-                    prevention TEXT,
-                    selected_treatment TEXT,
-                    follow_up_notes TEXT,
-                    condition_trend TEXT,
-                    mode TEXT DEFAULT 'online',
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS cached_videos (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    crop_disease_key TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    url TEXT NOT NULL UNIQUE,
-                    thumbnail TEXT,
-                    channel TEXT,
-                    language TEXT,
-                    relevance TEXT,
-                    cached_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS crop_profiles (
-                    farmer_id TEXT PRIMARY KEY,
-                    crop_name TEXT,
-                    variety TEXT,
-                    sowing_date TEXT,
-                    field_size TEXT,
-                    soil_type TEXT,
-                    irrigation_method TEXT,
-                    current_stage TEXT,
-                    location_district TEXT,
-                    updated_at TEXT NOT NULL
-                )
-                """
-            )
-
-    def compare_with_previous(self, farmer_id: str, crop: str, new_disease: str, new_severity: str, is_healthy: bool) -> Dict[str, Any]:
-        """Compare a new scan against the farmer's latest prior scan for the same crop."""
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT id, disease, severity, confidence_percent, created_at
-                FROM diagnosis_history
-                WHERE farmer_id = ? AND LOWER(crop) = LOWER(?)
-                ORDER BY id DESC LIMIT 1
-                """,
-                (farmer_id, crop),
-            ).fetchone()
-
+    def compare_with_previous(
+        self,
+        farmer_id: str,
+        crop: str,
+        new_disease: str,
+        new_severity: str,
+        is_healthy: bool,
+    ) -> Dict[str, Any]:
+        row = self.db.fetchone(
+            """
+            SELECT id, disease, severity, confidence_percent, created_at
+            FROM diagnosis_history
+            WHERE farmer_id = ? AND LOWER(crop) = LOWER(?)
+            ORDER BY id DESC LIMIT 1
+            """,
+            (farmer_id, crop),
+        )
         if not row:
             return {"has_previous": False, "trend": "first_scan", "summary_te": ""}
 
@@ -133,49 +69,66 @@ class FarmerHistoryStore:
             "summary_te": summary_te,
         }
 
-    def save_diagnosis(self, farmer_id: str, image_hash: str, prediction: Dict[str, Any], image_ref: str = "", mode: str = "online", created_at: Optional[str] = None) -> int:
+    def save_diagnosis(
+        self,
+        farmer_id: str,
+        image_hash: str,
+        prediction: Dict[str, Any],
+        image_ref: str = "",
+        mode: str = "online",
+        created_at: Optional[str] = None,
+    ) -> int:
         now_iso = created_at or datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            if image_hash:
-                existing = conn.execute(
-                    """
-                    SELECT id FROM diagnosis_history
-                    WHERE farmer_id = ? AND image_hash = ? AND crop = ? AND disease = ?
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    (farmer_id, image_hash, prediction.get("crop", "Unknown"), prediction.get("disease", "Unknown")),
-                ).fetchone()
-                if existing:
-                    return int(existing["id"])
-            cur = conn.execute(
+        if image_hash:
+            existing = self.db.fetchone(
                 """
-                INSERT INTO diagnosis_history (
-                    farmer_id, image_hash, image_ref, crop, disease, class_name,
-                    confidence_percent, severity, diagnosis_state, symptoms,
-                    treatment_json, prevention, condition_trend, mode, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT id FROM diagnosis_history
+                WHERE farmer_id = ? AND image_hash = ? AND crop = ? AND disease = ?
+                ORDER BY id DESC LIMIT 1
                 """,
                 (
                     farmer_id,
                     image_hash,
-                    image_ref,
                     prediction.get("crop", "Unknown"),
                     prediction.get("disease", "Unknown"),
-                    prediction.get("class_name", ""),
-                    prediction.get("confidence_percent", 0),
-                    prediction.get("severity", "Unknown"),
-                    prediction.get("diagnosis_state", "recognized_disease"),
-                    prediction.get("symptoms", ""),
-                    json.dumps(prediction.get("treatment", {}), ensure_ascii=False),
-                    prediction.get("prevention", ""),
-                    prediction.get("comparison", {}).get("trend", "first_scan"),
-                    mode,
-                    now_iso,
                 ),
             )
-            return int(cur.lastrowid)
+            if existing:
+                return int(existing["id"])
 
-    def get_history(self, farmer_id: str = "default_farmer", crop: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+        return self.db.insert_returning_id(
+            """
+            INSERT INTO diagnosis_history (
+                farmer_id, image_hash, image_ref, crop, disease, class_name,
+                confidence_percent, severity, diagnosis_state, symptoms,
+                treatment_json, prevention, condition_trend, mode, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                farmer_id,
+                image_hash,
+                image_ref,
+                prediction.get("crop", "Unknown"),
+                prediction.get("disease", "Unknown"),
+                prediction.get("class_name", ""),
+                prediction.get("confidence_percent", 0),
+                prediction.get("severity", "Unknown"),
+                prediction.get("diagnosis_state", "recognized_disease"),
+                prediction.get("symptoms", ""),
+                json.dumps(prediction.get("treatment", {}), ensure_ascii=False),
+                prediction.get("prevention", ""),
+                prediction.get("comparison", {}).get("trend", "first_scan"),
+                mode,
+                now_iso,
+            ),
+        )
+
+    def get_history(
+        self,
+        farmer_id: str = "default_farmer",
+        crop: Optional[str] = None,
+        limit: int = 20,
+    ) -> List[Dict[str, Any]]:
         query = "SELECT * FROM diagnosis_history WHERE farmer_id = ?"
         params: List[Any] = [farmer_id]
         if crop:
@@ -184,12 +137,9 @@ class FarmerHistoryStore:
         query += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
 
-        with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
-
+        rows = self.db.fetchall(query, tuple(params))
         results = []
-        for r in rows:
-            d = dict(r)
+        for d in rows:
             try:
                 d["treatment"] = json.loads(d.pop("treatment_json") or "{}")
             except Exception:
@@ -197,9 +147,14 @@ class FarmerHistoryStore:
             results.append(d)
         return results
 
-    def update_treatment_choice(self, record_id: int, selected_treatment: str, follow_up_notes: str = "") -> bool:
-        with self._connect() as conn:
-            cur = conn.execute(
+    def update_treatment_choice(
+        self,
+        record_id: int,
+        selected_treatment: str,
+        follow_up_notes: str = "",
+    ) -> bool:
+        return (
+            self.db.execute(
                 """
                 UPDATE diagnosis_history
                 SET selected_treatment = ?, follow_up_notes = ?
@@ -207,14 +162,40 @@ class FarmerHistoryStore:
                 """,
                 (selected_treatment, follow_up_notes, record_id),
             )
-            return cur.rowcount > 0
+            > 0
+        )
 
     def save_crop_profile(self, farmer_id: str, profile: Dict[str, Any]) -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
+        existing = self.db.fetchone(
+            "SELECT farmer_id FROM crop_profiles WHERE farmer_id = ?", (farmer_id,)
+        )
+        if existing:
+            self.db.execute(
                 """
-                INSERT OR REPLACE INTO crop_profiles (
+                UPDATE crop_profiles SET
+                    crop_name = ?, variety = ?, sowing_date = ?, field_size = ?,
+                    soil_type = ?, irrigation_method = ?, current_stage = ?,
+                    location_district = ?, updated_at = ?
+                WHERE farmer_id = ?
+                """,
+                (
+                    profile.get("crop_name", ""),
+                    profile.get("variety", ""),
+                    profile.get("sowing_date", ""),
+                    profile.get("field_size", ""),
+                    profile.get("soil_type", ""),
+                    profile.get("irrigation_method", ""),
+                    profile.get("current_stage", ""),
+                    profile.get("location_district", ""),
+                    now_iso,
+                    farmer_id,
+                ),
+            )
+        else:
+            self.db.execute(
+                """
+                INSERT INTO crop_profiles (
                     farmer_id, crop_name, variety, sowing_date, field_size,
                     soil_type, irrigation_method, current_stage, location_district, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -234,9 +215,7 @@ class FarmerHistoryStore:
             )
 
     def get_crop_profile(self, farmer_id: str = "default_farmer") -> Dict[str, Any]:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM crop_profiles WHERE farmer_id = ?",
-                (farmer_id,),
-            ).fetchone()
-        return dict(row) if row else {"farmer_id": farmer_id}
+        row = self.db.fetchone(
+            "SELECT * FROM crop_profiles WHERE farmer_id = ?", (farmer_id,)
+        )
+        return row if row else {"farmer_id": farmer_id}
