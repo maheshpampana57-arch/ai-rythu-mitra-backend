@@ -97,7 +97,7 @@ export const ONBOARDING_QUESTIONS = [
 ];
 
 export const ONBOARDING_WELCOME_TE =
-    'నమస్కారం రైతన్నా! AI రైతు మిత్రకు స్వాగతం. మీ వ్యవసాయం గురించి కొన్ని వివరాలు తెలుసుకుంటాను. దీనివల్ల మీ పంటకు మరింత సరైన సలహాలు అందించగలను.';
+    'నమస్కారం అన్నా! నేను మీ రైతు మిత్రుడిని. మీకు వ్యవసాయంలో సహాయం చేయడానికి ఇక్కడ ఉన్నాను.';
 
 export class ConversationalOnboarding {
     constructor(options) {

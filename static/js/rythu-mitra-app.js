@@ -266,8 +266,12 @@ class RythuMitraApp {
             this.$('onboardingOverlay')?.classList.add('hidden');
             this._switchTab('assistant');
             this._setState(STATES.GREETING);
+            const fname = (this.profile.farmer_name || '').trim();
+            const greetingMsg = fname
+                ? `నమస్కారం ${fname} గారు! మళ్లీ మిమ్మల్ని కలవడం చాలా సంతోషంగా ఉంది. ఈరోజు మీ ${this.profile.current_crop || 'పంట'} పరిస్థితి ఎలా ఉంది?`
+                : 'నమస్కారం అన్నా! నేను మీ రైతు మిత్రుడిని. మీకు వ్యవసాయంలో సహాయం చేయడానికి ఇక్కడ ఉన్నాను. ఈరోజు మీ పంట పరిస్థితి ఎలా ఉంది?';
             await this._connectGeminiLive({
-                greetPrompt: `రైతు ${this.profile.farmer_name || ''} గారికి ఆత్మీయంగా తెలుగులో చిన్న స్వాగతం చెప్పి, ఈరోజు వారి ${this.profile.current_crop || 'పంట'} గురించి ఏ సహాయం కావాలో అడగండి.`,
+                greetPrompt: `రైతుకు ఈ వ్యక్తిగత తెలుగు స్వాగతం ప్రేమగా చెప్పండి: "${greetingMsg}"`,
             });
         }
     }
@@ -567,6 +571,7 @@ class RythuMitraApp {
         }
 
         if (msg.type === 'input_transcript' && msg.text) {
+            this.avatar?.setFarmerContext(msg.text);
             if (this.isOnboardingActive) {
                 this._onbTranscriptBuffer = `${this._onbTranscriptBuffer} ${msg.text}`.trim();
                 const inp = this.$('onbTextInput');
@@ -585,7 +590,11 @@ class RythuMitraApp {
             if (!this.isOnboardingActive) {
                 this._appendTranscript('assistant', msg.text);
             }
-            this.avatar?.feedSpeechText(msg.text);
+            try {
+                this.avatar?.applyConversationalTurn(msg.text, STATE_TO_AVATAR[this.appState] || 'speaking');
+            } catch {
+                this.avatar?.feedSpeechText(msg.text);
+            }
             return;
         }
 

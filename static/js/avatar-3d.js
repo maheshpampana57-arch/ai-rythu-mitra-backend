@@ -16,25 +16,29 @@ import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=12';
 import { EmotionEngine } from '/static/js/emotion-engine.js?v=12';
 import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=12';
 
-const STATE_CLIP_MAP = {
-    idle: 'Idle',
-    listening: 'Gesture_Listening',
-    thinking: 'Head_Tilt',
-    speaking: 'Gesture_Explain',
-    interrupted: 'Head_Nod',
-    camera_guidance: 'Gesture_Explain',
-    diagnosis_explanation: 'Gesture_Explain',
-};
-
 const TARGET_BONE_NAMES = [
-    'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
+    'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x', 'jawbone.x',
     'shoulder.l', 'shoulder.r',
     'arm_stretch.l', 'arm_stretch.r',
     'forearm_stretch.l', 'forearm_stretch.r',
     'hand.l', 'hand.r',
-    'index1.l', 'middle1.l', 'ring1.l', 'pinky1.l',
-    'index1.r', 'middle1.r', 'ring1.r', 'pinky1.r',
+    'thumb1.l', 'index1.l', 'middle1.l', 'ring1.l', 'pinky1.l',
+    'thumb1.r', 'index1.r', 'middle1.r', 'ring1.r', 'pinky1.r',
 ];
+
+const NORMALIZED_BONE_LOOKUP = Object.fromEntries(
+    TARGET_BONE_NAMES.map((name) => [name.replace(/[.\s_-]/g, '').toLowerCase(), name])
+);
+
+const STATE_CLIP_MAP = {
+    idle: 'Idle',
+    listening: 'Idle',
+    thinking: 'Head_Tilt',
+    speaking: 'Idle',
+    interrupted: 'Head_Nod',
+    camera_guidance: 'Gesture_Explain',
+    diagnosis_explanation: 'Gesture_Explain',
+};
 
 const FACIAL_KEYS = [
     'mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight',
@@ -90,6 +94,9 @@ export class RythuAvatar3D {
         this._baseLookAt = new THREE.Vector3(0, 1.54, 0);
         this._zoomFactor = 1.0;
         this._headVel = { pitch: 0, yaw: 0, tilt: 0 };
+        this._lastGestureTriggerAt = 0;
+        this._nextListenNodAt = 3.5;
+        this._listenNodTimer = 0;
         this._onVisChange = () => {
             this._paused = Boolean(document.hidden);
             if (!this._paused) this.clock.getDelta();
@@ -215,8 +222,12 @@ export class RythuAvatar3D {
                 this.morphMeshes = [];
                 this.bones = {};
                 this.modelRoot.traverse((obj) => {
-                    if (obj.isBone && TARGET_BONE_NAMES.includes(obj.name)) {
-                        this.bones[obj.name] = obj;
+                    if (obj.isBone) {
+                        const norm = obj.name.replace(/[.\s_-]/g, '').toLowerCase();
+                        const canonical = NORMALIZED_BONE_LOOKUP[norm];
+                        if (canonical) {
+                            this.bones[canonical] = obj;
+                        }
                     }
                     if (obj.isMesh) {
                         obj.frustumCulled = false;
@@ -256,7 +267,13 @@ export class RythuAvatar3D {
     applyConversationalTurn(assistantText, stateOverride = null) {
         const state = stateOverride || this.currentState;
         const emotionState = this.emotionEngine.analyze(assistantText, { assistantState: state });
-        this.applyEmotionState(emotionState);
+        const now = performance.now();
+        this.emotionState = emotionState;
+        // Cooldown prevents gesture jitter across streaming transcript chunks
+        if (state !== 'listening' && state !== 'idle' && now - this._lastGestureTriggerAt > 1800) {
+            this.gestureEngine.trigger(emotionState.gestureCategory, emotionState.gestureIntensity);
+            this._lastGestureTriggerAt = now;
+        }
         if (assistantText) {
             this.lipSync.enqueueText(assistantText);
         }
@@ -267,6 +284,7 @@ export class RythuAvatar3D {
         if (!emotionState) return;
         this.emotionState = emotionState;
         this.gestureEngine.trigger(emotionState.gestureCategory, emotionState.gestureIntensity);
+        this._lastGestureTriggerAt = performance.now();
     }
 
     setEmotion(emotionName) {
@@ -277,25 +295,36 @@ export class RythuAvatar3D {
 
     setGesture(gestureCategory, intensity = 0.75) {
         this.gestureEngine.trigger(gestureCategory, intensity);
+        this._lastGestureTriggerAt = performance.now();
     }
 
-    setState(newState, immediate = false) {
+    setState(newState, emotionText = '', immediate = false) {
         if (!newState) return;
+        const stateChanged = newState !== this.currentState;
         this.currentState = newState;
 
-        if (newState === 'idle') {
-            this.lipSync.reset();
-            this.applyEmotionState(this.emotionEngine.buildPresetState('neutral', 'idle'));
-        } else if (newState === 'listening' || newState === 'interrupted') {
-            this.lipSync.reset();
-            this.applyEmotionState(this.emotionEngine.buildPresetState('listening', newState));
-        } else if (newState === 'thinking') {
-            this.lipSync.reset();
-            this.applyEmotionState(this.emotionEngine.buildPresetState('thinking', 'thinking'));
-        } else if (newState === 'camera_guidance') {
-            this.applyEmotionState(this.emotionEngine.buildPresetState('reassurance', 'camera_guidance'));
-        } else if (newState === 'diagnosis_explanation') {
-            this.applyEmotionState(this.emotionEngine.buildPresetState('confidence', 'diagnosis_explanation'));
+        if (stateChanged) {
+            if (newState === 'idle') {
+                this.lipSync.reset();
+                this.applyEmotionState(this.emotionEngine.buildPresetState('neutral', 'idle'));
+            } else if (newState === 'listening' || newState === 'interrupted') {
+                this.lipSync.reset();
+                this.applyEmotionState(this.emotionEngine.buildPresetState('listening', newState));
+            } else if (newState === 'thinking') {
+                this.lipSync.reset();
+                this.applyEmotionState(this.emotionEngine.buildPresetState('thinking', 'thinking'));
+            } else if (newState === 'camera_guidance') {
+                this.applyEmotionState(this.emotionEngine.buildPresetState('reassurance', 'camera_guidance'));
+            } else if (newState === 'diagnosis_explanation') {
+                this.applyEmotionState(this.emotionEngine.buildPresetState('confidence', 'diagnosis_explanation'));
+            } else if (newState === 'speaking') {
+                const st = emotionText
+                    ? this.emotionEngine.analyze(emotionText, { assistantState: 'speaking' })
+                    : this.emotionEngine.buildPresetState('confidence', 'speaking');
+                this.applyEmotionState(st);
+            }
+        } else if (emotionText && (newState === 'speaking' || newState === 'diagnosis_explanation')) {
+            this.applyConversationalTurn(emotionText, newState);
         }
 
         const clipName = STATE_CLIP_MAP[newState] || 'Idle';
@@ -308,7 +337,7 @@ export class RythuAvatar3D {
         nextAction.play();
 
         if (this.activeAction && !immediate) {
-            this.activeAction.crossFadeTo(nextAction, 0.38, true);
+            this.activeAction.crossFadeTo(nextAction, 0.42, true);
         }
         this.activeAction = nextAction;
     }
@@ -437,12 +466,31 @@ export class RythuAvatar3D {
         this.currentHead.pitch += (targetHead.pitch - this.currentHead.pitch) * headBlend;
         this.currentHead.tilt += (targetHead.tilt - this.currentHead.tilt) * headBlend;
 
-        const nodWave = targetHead.nodFreq > 0 ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.028 : 0;
+        // Subtle natural listening nod on randomized 4.5-7.5s cooldown (never repetitive)
+        let listenNod = 0;
+        if (this.currentState === 'listening') {
+            this._listenNodTimer += dt;
+            if (this._listenNodTimer >= this._nextListenNodAt) {
+                const p = (this._listenNodTimer - this._nextListenNodAt) / 0.75;
+                if (p <= 1.0) {
+                    listenNod = Math.sin(p * Math.PI) * 0.055;
+                } else {
+                    this._listenNodTimer = 0;
+                    this._nextListenNodAt = 4.5 + Math.random() * 3.0;
+                }
+            }
+        } else {
+            this._listenNodTimer = 0;
+        }
+
+        const nodWave = this.currentState === 'speaking' && targetHead.nodFreq > 0
+            ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.022
+            : listenNod;
         const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 4.0) * 0.032 * speechEnergy : 0;
         const breath = Math.sin(elapsed * 1.45) * 0.016;
         const torsoSway = Math.sin(elapsed * 0.65) * 0.022;
         const torsoTurn = Math.sin(elapsed * 0.45) * 0.028;
-        const idleArmSway = Math.sin(elapsed * 1.1) * 0.025;
+        const idleArmSway = Math.sin(elapsed * 1.1) * 0.018;
 
         this._applyAdditiveBone('spine_01.x', breath * 0.5, torsoTurn * 0.5, torsoSway * 0.5);
         this._applyAdditiveBone('spine_02.x', breath, torsoTurn, pose.spineZ + torsoSway);
