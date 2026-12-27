@@ -66,15 +66,6 @@ class SessionMemory:
 
     def build_reconnect_summary(self) -> str:
         parts = []
-        if self.farmer_profile:
-            fp = self.farmer_profile
-            prof_bits = [
-                f"{k}: {fp.get(k)}"
-                for k in ("farmer_name", "village", "mandal", "district", "current_crop", "main_crops", "land_size", "soil_type", "irrigation_method", "crop_stage", "farming_experience", "treatment_preference")
-                if fp.get(k)
-            ]
-            if prof_bits:
-                parts.append("Farmer profile -> " + ", ".join(prof_bits) + ".")
         if self.crop_name:
             parts.append(f"Farmer's crop: {self.crop_name}.")
         if self.current_problem:
