@@ -95,6 +95,7 @@ class RythuMitraApp {
         this.chatHistory = [];
         this.reconnectAttempts = 0;
         this.reconnectTimer = null;
+        this._pendingGreetPrompt = '';
 
         this._onbTranscriptBuffer = '';
         this._onbSettleTimer = null;
@@ -159,7 +160,11 @@ class RythuMitraApp {
     _setState(nextState, emotionText = '') {
         this.appState = nextState;
         const avState = STATE_TO_AVATAR[nextState] || 'idle';
-        if (this.avatar) this.avatar.setState(avState, emotionText);
+        try {
+            if (this.avatar) this.avatar.setState(avState, emotionText);
+        } catch (err) {
+            console.warn('Avatar setState error:', err);
+        }
         const pill = this.$('statePill');
         const txt = this.$('stateText');
         if (pill) pill.dataset.state = avState;
@@ -445,9 +450,16 @@ class RythuMitraApp {
     }
 
     async _connectGeminiLive({ greetPrompt = '' } = {}) {
+        if (greetPrompt) {
+            this._pendingGreetPrompt = greetPrompt;
+        }
         if (this.wsConnecting) return;
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            if (greetPrompt) this._sendWsTextPrompt(greetPrompt);
+        if (this.ws && this.ws.readyState === WebSocket.OPEN && this.wsReady) {
+            if (this._pendingGreetPrompt) {
+                const p = this._pendingGreetPrompt;
+                this._pendingGreetPrompt = '';
+                this._sendWsTextPrompt(p);
+            }
             return;
         }
         if (!(await this._verifyConnectivity())) return;
@@ -462,11 +474,13 @@ class RythuMitraApp {
             this.ws = ws;
 
             ws.onopen = () => {
+                if (this.ws !== ws) return;
                 this.wsConnecting = false;
                 this.reconnectAttempts = 0;
             };
 
             ws.onmessage = (ev) => {
+                if (this.ws !== ws) return;
                 if (ev.data instanceof ArrayBuffer) {
                     if (
                         this.appState !== STATES.GREETING &&
@@ -477,20 +491,25 @@ class RythuMitraApp {
                     this.audio?.enqueuePcm24k(ev.data);
                     return;
                 }
+                let msg;
                 try {
-                    const msg = JSON.parse(ev.data);
-                    this._handleWsJsonMessage(msg, greetPrompt);
+                    msg = JSON.parse(ev.data);
                 } catch {
-                    // Ignore malformed frame
+                    return;
                 }
+                const p = this._pendingGreetPrompt;
+                if (msg.type === 'ready') this._pendingGreetPrompt = '';
+                this._handleWsJsonMessage(msg, p);
             };
 
             ws.onerror = () => {
+                if (this.ws !== ws) return;
                 this.wsConnecting = false;
                 this.wsReady = false;
             };
 
             ws.onclose = () => {
+                if (this.ws !== ws) return;
                 this.wsConnecting = false;
                 this.wsReady = false;
                 if (this.user && this.isOnline && this.reconnectAttempts < 3) {
@@ -576,16 +595,27 @@ class RythuMitraApp {
         }
 
         if (msg.type === 'error' || msg.type === 'provider_unavailable') {
-            this._toast(msg.message_te || msg.message || 'వాయిస్ సేవ అందుబాటులో లేదు');
+            this.wsReady = false;
+            const m = String(msg.message || '');
+            if (this.audio) this.audio.lastError = m || msg.message_te || 'Voice error';
+            if (this.ws) {
+                try { this.ws.close(); } catch {}
+                this.ws = null;
+            }
+            if (msg.type === 'error' && (m.includes('1008') || m.includes('inactivity') || m.includes('closed')) && this.user && this.isOnline) {
+                this._scheduleReconnect();
+                return;
+            }
+            this._toast(msg.message_te || m || 'వాయిస్ సేవ అందుబాటులో లేదు');
             this._setState(STATES.ERROR);
         }
     }
 
     _sendWsTextPrompt(text) {
-        if (!text) return;
+        if (!text) return false;
         if (this.ws && this.ws.readyState === WebSocket.OPEN && this.wsReady) {
-            this._setState(STATES.SPEAKING, text);
             this.ws.send(JSON.stringify({ type: 'text', text }));
+            this._setState(STATES.SPEAKING, text);
             return true;
         }
         return false;
@@ -1055,24 +1085,34 @@ class RythuMitraApp {
                 if (!this.audio) await this._initAudioEngine();
                 await this.audio.unlockAudio();
                 const beforeChunks = this.audio.getMetrics().chunksReceived;
-                if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) {
-                    await this._connectGeminiLive({
-                        greetPrompt: 'రైతు గారికి నమస్కారం! మీ స్పీకర్ పరీక్ష విజయవంతమైందని తెలుగులో ఒక చిన్న వాక్యం చెప్పండి.',
-                    });
+                const promptText = 'రైతు గారికి నమస్కారం! మీ స్పీకర్ పరీక్ష విజయవంతమైందని తెలుగులో ఒక చిన్న వాక్యం చెప్పండి.';
+                if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady || this.appState === STATES.ERROR) {
+                    if (this.ws) {
+                        try { this.ws.close(); } catch {}
+                        this.ws = null;
+                    }
+                    this.wsReady = false;
+                    await this._connectGeminiLive({ greetPrompt: promptText });
                 } else {
-                    this._sendWsTextPrompt('రైతు గారికి నమస్కారం! మీ స్పీకర్ పరీక్ష విజయవంతమైందని తెలుగులో ఒక చిన్న వాక్యం చెప్పండి.');
+                    this._sendWsTextPrompt(promptText);
                 }
-                setTimeout(() => {
+                const deadline = Date.now() + 9000;
+                const poll = () => {
                     const m = this.audio?.getMetrics() || {};
                     const delta = (m.chunksReceived || 0) - beforeChunks;
-                    if (stEl) {
-                        stEl.textContent =
-                            delta > 0
-                                ? `✅ Gemini Live నుండి ${delta} ఆడియో చంక్స్ (${m.bytesReceived} bytes) వచ్చాయి!`
-                                : '⚠️ WebSocket కనెక్ట్ అయింది కానీ ఇంకా ఆడియో చంక్స్ రాలేదు.';
+                    if (delta > 0 || Date.now() >= deadline) {
+                        if (stEl) {
+                            stEl.textContent =
+                                delta > 0
+                                    ? `✅ Gemini Live నుండి ${delta} ఆడియో చంక్స్ (${m.bytesReceived} bytes) వచ్చాయి!`
+                                    : '⚠️ WebSocket కనెక్ట్ అయింది కానీ ఆడియో చంక్స్ రాలేదు.';
+                        }
+                        this._renderVoiceDiagnostics();
+                    } else {
+                        setTimeout(poll, 450);
                     }
-                    this._renderVoiceDiagnostics();
-                }, 4500);
+                };
+                setTimeout(poll, 600);
             } catch (err) {
                 if (stEl) stEl.textContent = `❌ Gemini వాయిస్ పరీక్ష విఫలమైంది: ${err.message}`;
             }
@@ -1616,5 +1656,6 @@ class RythuMitraApp {
 
 window.addEventListener('DOMContentLoaded', () => {
     const app = new RythuMitraApp();
+    window._rythuApp = app;
     app.init();
 });

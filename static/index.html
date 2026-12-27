@@ -42,6 +42,11 @@
                 }
                 return protocols ? new OrigWS(url, protocols) : new OrigWS(url);
             };
+            window.WebSocket.prototype = OrigWS.prototype;
+            window.WebSocket.CONNECTING = OrigWS.CONNECTING;
+            window.WebSocket.OPEN = OrigWS.OPEN;
+            window.WebSocket.CLOSING = OrigWS.CLOSING;
+            window.WebSocket.CLOSED = OrigWS.CLOSED;
         })();
     </script>
 
