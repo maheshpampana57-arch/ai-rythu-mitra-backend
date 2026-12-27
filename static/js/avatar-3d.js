@@ -17,27 +17,24 @@ import { EmotionEngine } from '/static/js/emotion-engine.js?v=12';
 import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=12';
 
 const TARGET_BONE_NAMES = [
-    'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x', 'jawbone.x',
+    'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
     'shoulder.l', 'shoulder.r',
-    'arm_stretch.l', 'arm_stretch.r',
-    'forearm_stretch.l', 'forearm_stretch.r',
-    'hand.l', 'hand.r',
-    'thumb1.l', 'index1.l', 'middle1.l', 'ring1.l', 'pinky1.l',
-    'thumb1.r', 'index1.r', 'middle1.r', 'ring1.r', 'pinky1.r',
 ];
 
 const NORMALIZED_BONE_LOOKUP = Object.fromEntries(
     TARGET_BONE_NAMES.map((name) => [name.replace(/[.\s_-]/g, '').toLowerCase(), name])
 );
 
+// Use ONLY the safe Idle clip so arms/hands/fingers stay in their natural resting pose
+// and never conflict with procedural body-only head/shoulder/torso motion.
 const STATE_CLIP_MAP = {
     idle: 'Idle',
     listening: 'Idle',
-    thinking: 'Head_Tilt',
+    thinking: 'Idle',
     speaking: 'Idle',
-    interrupted: 'Head_Nod',
-    camera_guidance: 'Gesture_Explain',
-    diagnosis_explanation: 'Gesture_Explain',
+    interrupted: 'Idle',
+    camera_guidance: 'Idle',
+    diagnosis_explanation: 'Idle',
 };
 
 const FACIAL_KEYS = [
@@ -64,6 +61,7 @@ export class RythuAvatar3D {
 
         this.morphMeshes = [];
         this.bones = {};
+        this.restQuaternions = {};
         this.modelRoot = null;
         this.clock = new THREE.Clock();
         this.rafId = null;
@@ -221,12 +219,14 @@ export class RythuAvatar3D {
 
                 this.morphMeshes = [];
                 this.bones = {};
+                this.restQuaternions = {};
                 this.modelRoot.traverse((obj) => {
                     if (obj.isBone) {
                         const norm = obj.name.replace(/[.\s_-]/g, '').toLowerCase();
                         const canonical = NORMALIZED_BONE_LOOKUP[norm];
                         if (canonical) {
                             this.bones[canonical] = obj;
+                            this.restQuaternions[canonical] = obj.quaternion.clone();
                         }
                     }
                     if (obj.isMesh) {
@@ -484,41 +484,26 @@ export class RythuAvatar3D {
         }
 
         const nodWave = this.currentState === 'speaking' && targetHead.nodFreq > 0
-            ? Math.sin(elapsed * targetHead.nodFreq * 2.2) * 0.022
+            ? Math.sin(elapsed * targetHead.nodFreq * 2.0) * 0.018
             : listenNod;
-        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 4.0) * 0.032 * speechEnergy : 0;
-        const breath = Math.sin(elapsed * 1.45) * 0.016;
-        const torsoSway = Math.sin(elapsed * 0.65) * 0.022;
-        const torsoTurn = Math.sin(elapsed * 0.45) * 0.028;
-        const idleArmSway = Math.sin(elapsed * 1.1) * 0.018;
+        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 3.8) * 0.024 * speechEnergy : 0;
+        const breath = Math.sin(elapsed * 1.45) * 0.012;
+        const torsoSway = Math.sin(elapsed * 0.65) * 0.014;
+        const torsoTurn = Math.sin(elapsed * 0.45) * 0.018;
 
-        this._applyAdditiveBone('spine_01.x', breath * 0.5, torsoTurn * 0.5, torsoSway * 0.5);
-        this._applyAdditiveBone('spine_02.x', breath, torsoTurn, pose.spineZ + torsoSway);
-        this._applyAdditiveBone('spine_03.x', breath * 0.6, torsoTurn * 0.4, -torsoSway * 0.4);
-        this._applyAdditiveBone('neck.x', breath * 0.4, Math.sin(elapsed * 0.55) * 0.015, 0);
-        this._applyAdditiveBone(
-            'head.x',
-            this.currentHead.pitch + nodWave + talkHead,
-            Math.sin(elapsed * 0.8) * 0.032,
-            this.currentHead.tilt + Math.cos(elapsed * 0.6) * 0.014
-        );
+        const clampAngle = (v, lim = 0.12) => Math.max(-lim, Math.min(lim, v));
+        const headPitch = clampAngle(this.currentHead.pitch + nodWave + talkHead, 0.12);
+        const headYaw = clampAngle(Math.sin(elapsed * 0.65) * 0.025, 0.08);
+        const headTilt = clampAngle(this.currentHead.tilt + Math.cos(elapsed * 0.5) * 0.010, 0.10);
 
-        this._applyAdditiveBone('shoulder.l', 0, 0, pose.shoulderL + breath * 0.8);
-        this._applyAdditiveBone('shoulder.r', 0, 0, -pose.shoulderR - breath * 0.8);
-        this._applyAdditiveBone('arm_stretch.l', pose.armLX + idleArmSway, pose.armLY, pose.armLZ);
-        this._applyAdditiveBone('arm_stretch.r', pose.armRX - idleArmSway, pose.armRY, pose.armRZ);
-        this._applyAdditiveBone('forearm_stretch.l', pose.foreLX + idleArmSway * 1.2, 0, 0);
-        this._applyAdditiveBone('forearm_stretch.r', pose.foreRX - idleArmSway * 1.2, 0, 0);
-        this._applyAdditiveBone('hand.l', pose.handLX, 0, pose.handLZ);
-        this._applyAdditiveBone('hand.r', pose.handRX, 0, pose.handRZ);
+        this._applyAdditiveBone('spine_01.x', clampAngle(breath * 0.4, 0.05), clampAngle(torsoTurn * 0.35, 0.05), clampAngle(torsoSway * 0.35, 0.05));
+        this._applyAdditiveBone('spine_02.x', clampAngle(breath * 0.7 + pose.spinePitch, 0.06), clampAngle(torsoTurn + pose.spineYaw, 0.06), clampAngle(pose.spineZ + torsoSway, 0.06));
+        this._applyAdditiveBone('spine_03.x', clampAngle(breath * 0.5, 0.05), clampAngle(torsoTurn * 0.3, 0.05), clampAngle(-torsoSway * 0.3, 0.05));
+        this._applyAdditiveBone('neck.x', clampAngle(breath * 0.3, 0.04), clampAngle(Math.sin(elapsed * 0.5) * 0.012, 0.04), 0);
+        this._applyAdditiveBone('head.x', headPitch, headYaw, headTilt);
 
-        for (const f of ['index1.l', 'middle1.l', 'ring1.l', 'pinky1.l']) {
-            this._applyAdditiveBone(f, pose.fingerCurlL, 0, 0);
-        }
-        this._applyAdditiveBone('index1.r', pose.indexPointR, 0, 0);
-        for (const f of ['middle1.r', 'ring1.r', 'pinky1.r']) {
-            this._applyAdditiveBone(f, pose.fingerCurlR, 0, 0);
-        }
+        this._applyAdditiveBone('shoulder.l', 0, 0, clampAngle(pose.shoulderL + breath * 0.4, 0.04));
+        this._applyAdditiveBone('shoulder.r', 0, 0, clampAngle(-pose.shoulderR - breath * 0.4, 0.04));
     }
 
     _animate() {
@@ -529,6 +514,12 @@ export class RythuAvatar3D {
         const dt = Math.min(this.clock.getDelta(), 0.05);
         const elapsed = this.clock.elapsedTime;
 
+        // Reset procedural bones to bind rest pose before mixer update so offsets never accumulate
+        for (const [name, bone] of Object.entries(this.bones)) {
+            if (this.restQuaternions[name]) {
+                bone.quaternion.copy(this.restQuaternions[name]);
+            }
+        }
         if (this.mixer) {
             this.mixer.update(dt);
         }
