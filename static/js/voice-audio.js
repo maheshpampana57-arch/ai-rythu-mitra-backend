@@ -146,18 +146,37 @@ export class VoiceAudioEngine {
 
     async requestMicAndStart() {
         if (this.isCapturing) return true;
+        this.lastError = '';
 
-        this.micStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                channelCount: 1,
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-            },
-        });
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            this.lastError = `getUserMedia unavailable (isSecureContext=${window.isSecureContext})`;
+            throw new Error(this.lastError);
+        }
+
+        try {
+            this.micStream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                },
+            });
+        } catch (err) {
+            if (err?.name === 'OverconstrainedError' || err?.name === 'NotReadableError') {
+                this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } else {
+                this.lastError = `${err?.name || 'MicError'}: ${err?.message || err}`;
+                throw err;
+            }
+        }
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        this.captureCtx = new AudioCtx({ sampleRate: 16000 });
+        try {
+            this.captureCtx = new AudioCtx({ sampleRate: 16000 });
+        } catch {
+            this.captureCtx = new AudioCtx();
+        }
         if (this.captureCtx.state === 'suspended') {
             await this.captureCtx.resume();
         }
@@ -340,10 +359,71 @@ export class VoiceAudioEngine {
         this.metrics.wsReconnectCount += 1;
     }
 
+    async runMicTest(durationMs = 5000) {
+        const wasCapturing = this.isCapturing;
+        const origOnPcm = this.onPcmChunk;
+        let framesProduced = 0;
+        let nonZeroFrames = 0;
+        let maxRms = 0;
+
+        try {
+            if (!wasCapturing) {
+                await this.requestMicAndStart();
+            }
+            const tracks = this.micStream ? this.micStream.getAudioTracks() : [];
+            const trackCount = tracks.length;
+            const trackReadyState = tracks[0]?.readyState || 'none';
+
+            this.onPcmChunk = (buf) => {
+                framesProduced += 1;
+                const i16 = new Int16Array(buf);
+                let sumSq = 0;
+                for (let i = 0; i < i16.length; i++) {
+                    const v = i16[i] / 32768;
+                    sumSq += v * v;
+                }
+                const rms = Math.sqrt(sumSq / Math.max(1, i16.length));
+                if (rms > 0.0002) nonZeroFrames += 1;
+                if (rms > maxRms) maxRms = rms;
+                origOnPcm(buf);
+            };
+
+            await new Promise((r) => setTimeout(r, durationMs));
+            this.onPcmChunk = origOnPcm;
+            if (!wasCapturing) {
+                this.stop();
+            }
+            const pass = framesProduced > 0 && trackReadyState === 'live';
+            return {
+                pass,
+                framesProduced,
+                nonZeroFrames,
+                maxRms: Number(maxRms.toFixed(4)),
+                trackCount,
+                trackReadyState,
+                error: pass ? '' : (this.lastError || 'No audio frames captured'),
+            };
+        } catch (err) {
+            this.onPcmChunk = origOnPcm;
+            this.lastError = `${err?.name || 'MicTestError'}: ${err?.message || err}`;
+            if (!wasCapturing) this.stop();
+            return {
+                pass: false,
+                framesProduced,
+                nonZeroFrames,
+                maxRms: 0,
+                trackCount: 0,
+                trackReadyState: 'none',
+                error: this.lastError,
+            };
+        }
+    }
+
     getMetrics() {
         const depth = this.playCtx && this.nextPlayTime > this.playCtx.currentTime
             ? Math.round((this.nextPlayTime - this.playCtx.currentTime) * 1000)
             : 0;
+        const tracks = this.micStream ? this.micStream.getAudioTracks() : [];
         return {
             ...this.metrics,
             bufferDepthMs: depth,
@@ -356,6 +436,11 @@ export class VoiceAudioEngine {
             isAssistantPlaying: this.isAssistantPlaying,
             lastError: this.lastError,
             lastAudioResponseAt: this.lastAudioResponseAt,
+            trackCount: tracks.length,
+            trackReadyState: tracks[0]?.readyState || 'none',
+            isSecureContext: Boolean(window.isSecureContext),
+            hasMediaDevices: Boolean(navigator.mediaDevices),
+            hasGetUserMedia: Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function'),
         };
     }
 

@@ -168,6 +168,21 @@
         </div>
     </div>
 
+    <!-- FIRST-LAUNCH TELUGU MICROPHONE PERMISSION MODAL -->
+    <div id="micPermModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="offline-card">
+            <div class="offline-icon">🎙️</div>
+            <h2>మైక్రోఫోన్ అనుమతి అవసరం</h2>
+            <p class="offline-sub">Voice Assistant Microphone Access</p>
+            <p id="micPermDesc" class="offline-desc">
+                మీరు AI రైతు మిత్రతో సహజంగా తెలుగులో మాట్లాడటానికి మరియు 11 వ్యవసాయ ప్రశ్నలకు వాయిస్ ద్వారా సమాధానం ఇవ్వడానికి మైక్రోఫోన్ అనుమతి అవసరం.
+            </p>
+            <button id="grantMicPermBtn" class="btn-emerald btn-block" type="button">🎙️ మైక్రోఫోన్ అనుమతి ఇవ్వండి</button>
+            <button id="micPermSettingsBtn" class="btn-outline btn-block hidden" style="margin-top:8px;" type="button">⚙️ యాప్ సెట్టింగ్స్ తెరువు</button>
+            <button id="skipMicPermBtn" class="link-btn muted" style="margin-top:10px;" type="button">ప్రస్తుతానికి టైప్ చేసి కొనసాగు</button>
+        </div>
+    </div>
+
     <!-- ═══════════════════════════════════════════════════════
          3. MAIN APPLICATION SHELL (ONBOARDING + DASHBOARD)
     ═══════════════════════════════════════════════════════ -->
@@ -424,9 +439,12 @@
                         </div>
                         <div id="voiceDiagGrid" class="farm-grid" style="margin-bottom:10px;"></div>
                         <div class="server-btn-row">
+                            <button id="micTestBtn" class="btn-emerald-sm" type="button">🎙️ 5సె మైక్ పరీక్ష</button>
                             <button id="speakerTestBtn" class="btn-emerald-sm" type="button">🔊 స్పీకర్ పరీక్ష</button>
                             <button id="geminiVoiceTestBtn" class="btn-outline" type="button">🤖 Gemini వాయిస్ పరీక్ష</button>
-                            <button id="openAndroidSettingsBtn" class="btn-outline" type="button">⚙️ యాప్ సెట్టింగ్స్</button>
+                        </div>
+                        <div style="margin-top:8px;">
+                            <button id="openAndroidSettingsBtn" class="btn-outline btn-block" type="button">⚙️ యాప్ సెట్టింగ్స్ (Permissions)</button>
                         </div>
                         <p id="voiceTestStatus" class="card-desc" style="margin-top:8px;margin-bottom:0;"></p>
                     </div>

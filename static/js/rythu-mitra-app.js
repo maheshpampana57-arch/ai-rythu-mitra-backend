@@ -87,6 +87,7 @@ class RythuMitraApp {
         this.isOnline = navigator.onLine;
         this.isMuted = false;
         this.micPermissionGranted = false;
+        this._micPermPrompted = false;
         this.selectedFile = null;
         this.cameraStream = null;
         this.isAnalyzing = false;
@@ -350,24 +351,90 @@ class RythuMitraApp {
             try {
                 const env = await vb.getEnvironment();
                 if (!env.micGranted) {
-                    await vb.requestMicPermission();
+                    this.micPermissionGranted = false;
+                    if (!this._micPermPrompted) {
+                        this._micPermPrompted = true;
+                        const granted = await this._promptFirstLaunchMicPermission(vb);
+                        if (!granted) return;
+                    } else {
+                        return;
+                    }
                 }
             } catch {}
         }
 
+        await this._startMicCapture();
+    }
+
+    async _startMicCapture() {
+        if (!this.audio) return false;
         try {
             await this.audio.requestMicAndStart();
-            this.micPermissionGranted = true;
-            this._updateUnlockBanner(this.audio.getMetrics().playCtxState);
+            const m = this.audio.getMetrics();
+            this.micPermissionGranted = m.trackCount > 0 && m.trackReadyState === 'live';
+            this._updateUnlockBanner(m.playCtxState);
+            return this.micPermissionGranted;
         } catch (err) {
             this.micPermissionGranted = false;
             const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
             this._toast(
                 denied
                     ? 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. ప్రొఫైల్ -> యాప్ సెట్టింగ్స్ లో అనుమతి ఇవ్వండి.'
-                    : 'మైక్రోఫోన్ అందుబాటులో లేదు. టైప్ చేసి సమాధానం ఇవ్వవచ్చు.'
+                    : `మైక్రోఫోన్ లోపం: ${err?.message || 'Microphone unavailable'}`
             );
+            return false;
         }
+    }
+
+    _promptFirstLaunchMicPermission(vb) {
+        return new Promise((resolve) => {
+            const modal = this.$('micPermModal');
+            const grantBtn = this.$('grantMicPermBtn');
+            const settingsBtn = this.$('micPermSettingsBtn');
+            const skipBtn = this.$('skipMicPermBtn');
+            const desc = this.$('micPermDesc');
+            if (!modal || !grantBtn) {
+                resolve(false);
+                return;
+            }
+            settingsBtn?.classList.add('hidden');
+            modal.classList.remove('hidden');
+
+            const cleanup = () => {
+                grantBtn.onclick = null;
+                skipBtn.onclick = null;
+                settingsBtn.onclick = null;
+            };
+
+            grantBtn.onclick = async () => {
+                await this.audio?.unlockAudio().catch(() => {});
+                try {
+                    const res = await vb.requestMicPermission();
+                    if (res?.granted) {
+                        cleanup();
+                        modal.classList.add('hidden');
+                        resolve(true);
+                    } else {
+                        if (desc) {
+                            desc.textContent = 'మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. దయచేసి యాప్ సెట్టింగ్స్‌లో Microphone అనుమతి ఆన్ చేసి మళ్ళీ ప్రయత్నించండి.';
+                        }
+                        settingsBtn?.classList.remove('hidden');
+                    }
+                } catch {
+                    settingsBtn?.classList.remove('hidden');
+                }
+            };
+
+            settingsBtn.onclick = async () => {
+                await vb.openAppSettings().catch(() => {});
+            };
+
+            skipBtn.onclick = () => {
+                cleanup();
+                modal.classList.add('hidden');
+                resolve(false);
+            };
+        });
     }
 
     _updateUnlockBanner(ctxState) {
@@ -944,6 +1011,32 @@ class RythuMitraApp {
             this._toast(st === 'running' ? 'వాయిస్ & స్పీకర్ సిద్ధం ✅' : `Audio state: ${st}`);
         });
         this.$('refreshDiagBtn')?.addEventListener('click', () => this._renderVoiceDiagnostics());
+        this.$('micTestBtn')?.addEventListener('click', async () => {
+            const stEl = this.$('voiceTestStatus');
+            if (stEl) stEl.textContent = '🎙️ 5 సెకన్ల మైక్రోఫోన్ పరీక్ష నడుస్తోంది... దయచేసి మాట్లాడండి...';
+            if (!this.audio) await this._initAudioEngine();
+            const vb = window.Capacitor?.Plugins?.VoiceBridge;
+            if (vb) {
+                try {
+                    const env = await vb.getEnvironment();
+                    if (!env.micGranted) {
+                        const pr = await vb.requestMicPermission();
+                        if (!pr?.granted) {
+                            if (stEl) stEl.textContent = '❌ FAIL: మైక్రోఫోన్ అనుమతి లేదు (యాప్ సెట్టింగ్స్‌లో అనుమతి ఇవ్వండి).';
+                            this._renderVoiceDiagnostics();
+                            return;
+                        }
+                    }
+                } catch {}
+            }
+            const res = await this.audio.runMicTest(5000);
+            if (stEl) {
+                stEl.textContent = res.pass
+                    ? `✅ PASS: ${res.framesProduced} frames captured (${res.nonZeroFrames} active, maxRMS=${res.maxRms}, track=${res.trackReadyState})`
+                    : `❌ FAIL: ${res.error || 'No mic frames captured'} (frames=${res.framesProduced})`;
+            }
+            this._renderVoiceDiagnostics();
+        });
         this.$('speakerTestBtn')?.addEventListener('click', async () => {
             const stEl = this.$('voiceTestStatus');
             try {
@@ -1473,18 +1566,20 @@ class RythuMitraApp {
         const rows = [
             ['Platform', env.platform],
             ['WebView / Chrome', env.webViewVersion || 'unknown'],
+            ['Secure Context', m.isSecureContext ? 'Yes' : 'No'],
             ['Mic Permission', env.micGranted ? 'Granted' : 'Denied / Prompt'],
+            ['mediaDevices', m.hasMediaDevices ? 'Available' : 'Missing'],
+            ['getUserMedia', m.hasGetUserMedia ? 'Available' : 'Missing'],
             ['Mic Stream', this.audio?.isCapturing ? 'Active' : 'Inactive'],
+            ['Audio Tracks', `${m.trackCount ?? 0} (${m.trackReadyState || 'none'})`],
             ['AudioContext (Play)', m.playCtxState || 'none'],
             ['AudioWorklet', m.workletAvailable ? 'Available' : 'Fallback / Off'],
             ['WebSocket Status', wsState],
             ['Gemini Session', this.wsReady ? 'Ready' : 'Not Ready'],
-            ['Audio Chunks', String(m.chunksReceived || 0)],
-            ['Audio Bytes', String(m.bytesReceived || 0)],
-            ['Playback Queue', String(m.queueLength || 0)],
-            ['Playback Started', m.playbackStarted ? 'Yes' : 'No'],
+            ['Audio Chunks', `${m.chunksReceived || 0} (${m.bytesReceived || 0} B)`],
+            ['Playback Queue', `${m.queueLength || 0} (${m.playbackStarted ? 'Started' : 'Idle'})`],
             ['Last Audio', m.lastAudioResponseAt || 'None'],
-            ['Audio Errors', m.lastError || 'None'],
+            ['Exact Last Error', m.lastError || 'None'],
         ];
         grid.innerHTML = rows
             .map(([k, v]) => `<div class="farm-stat"><small>${k}</small><strong>${v}</strong></div>`)
