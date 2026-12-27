@@ -12,9 +12,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=12';
-import { EmotionEngine } from '/static/js/emotion-engine.js?v=12';
-import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=12';
+import { TeluguLipSyncEngine } from '/static/js/telugu-lipsync.js?v=15';
+import { EmotionEngine } from '/static/js/emotion-engine.js?v=15';
+import { BodyLanguageEngine } from '/static/js/gesture-engine.js?v=15';
 
 const TARGET_BONE_NAMES = [
     'spine_01.x', 'spine_02.x', 'spine_03.x', 'neck.x', 'head.x',
@@ -554,6 +554,7 @@ export class RythuAvatar3D {
         return {
             loaded: Boolean(this.modelRoot),
             state: this.currentState,
+            farmerEmotion: this.emotionState.farmerEmotion || 'neutral',
             emotion: this.emotionState.primaryEmotion,
             secondaryEmotion: this.emotionState.secondaryEmotion,
             intention: this.emotionState.intention,
@@ -562,6 +563,7 @@ export class RythuAvatar3D {
             animations: Object.keys(this.clips),
             morphMeshCount: this.morphMeshes.length,
             boundBoneCount: Object.keys(this.bones).length,
+            boundBones: Object.keys(this.bones),
             currentViseme: this.lipSync.currentViseme,
         };
     }

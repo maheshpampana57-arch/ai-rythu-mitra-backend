@@ -8,7 +8,7 @@
  *  - Configurable Online Server URL Settings (Login modal + Profile)
  */
 
-import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=14';
+import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=15';
 import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=14';
 import {
     authFetch,
