@@ -4,43 +4,41 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="description" content="AI రైతు మిత్ర — రైతుల కోసం లైవ్ 3D తెలుగు వ్యవసాయ వాయిస్ సహాయకుడు.">
-    <meta name="theme-color" content="#0b1f13">
+    <meta name="description" content="AI రైతు మిత్ర — ఆధునిక 3D తెలుగు వ్యవసాయ సహాయకుడు మరియు పంట వ్యాధి నిర్ధారణ">
+    <meta name="theme-color" content="#062819">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <title>AI రైతు మిత్ర — లైవ్ 3D వ్యవసాయ సహాయకుడు</title>
+    <title>AI రైతు మిత్ర — తెలుగు వ్యవసాయ సహాయకుడు</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=12">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=13">
     <link rel="manifest" href="/static/manifest.json">
 
     <script>
-        // Route relative /api, /predict, and /ws/voice to configured HTTPS/WSS backend inside Capacitor APK
+        // Route relative /api, /predict, and /ws/voice to production HTTPS/WSS backend inside Capacitor APK
         (function () {
+            const DEFAULT_PROD_URL = 'https://ai-rythu-mitra-backend.onrender.com';
             const isCapacitor = Boolean(window.Capacitor) || (window.location.hostname === 'localhost' && window.location.port !== '8000');
             if (!isCapacitor) return;
-            const getBase = () => (localStorage.getItem('rythu_backend_url') || '').trim().replace(/\/+$/, '');
+            const getBase = () => {
+                const saved = (localStorage.getItem('rythu_backend_url') || '').trim().replace(/\/+$/, '');
+                return /^https?:\/\/.+/i.test(saved) ? saved : DEFAULT_PROD_URL;
+            };
             const origFetch = window.fetch.bind(window);
             window.fetch = (input, init) => {
                 if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/predict'))) {
-                    const base = getBase();
-                    if (!base) {
-                        return Promise.reject(new Error('Production backend URL not configured'));
-                    }
-                    return origFetch(base + input, init);
+                    return origFetch(getBase() + input, init);
                 }
                 return origFetch(input, init);
             };
             const OrigWS = window.WebSocket;
             window.WebSocket = function (url, protocols) {
                 if (typeof url === 'string' && url.includes('/ws/voice')) {
-                    const base = getBase();
-                    if (!base) {
-                        throw new Error('Production backend URL not configured for WebSocket');
-                    }
-                    url = base.replace(/^http/i, 'ws') + '/ws/voice';
+                    const idx = url.indexOf('/ws/voice');
+                    const suffix = idx >= 0 ? url.slice(idx) : '/ws/voice';
+                    url = getBase().replace(/^http/i, 'ws') + suffix;
                 }
                 return protocols ? new OrigWS(url, protocols) : new OrigWS(url);
             };
@@ -55,284 +53,412 @@
         }
     }
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
 </head>
 
-<body data-tab="home">
-    <div class="android-shell">
-        <!-- Clean Android Top App Bar -->
-        <header class="app-bar">
-            <div class="brand">
-                <img src="/static/logo.png" alt="Rythu Mitra Logo" class="brand-logo">
-                <div>
-                    <div class="brand-title">AI రైతు మిత్ర</div>
-                    <div class="brand-sub">తెలుగు వ్యవసాయ సహాయకుడు</div>
+<body data-stage="auth" data-tab="assistant">
+
+    <!-- ═══════════════════════════════════════════════════════
+         1. INTERNET CONNECTION REQUIRED OVERLAY
+    ═══════════════════════════════════════════════════════ -->
+    <div id="offlineGateOverlay" class="modal-backdrop hidden" role="alertdialog" aria-modal="true">
+        <div class="offline-card">
+            <div class="offline-icon">📡</div>
+            <h2>ఇంటర్నెట్ కనెక్షన్ అవసరం</h2>
+            <p class="offline-sub">Internet Connection Required</p>
+            <p class="offline-desc">
+                AI రైతు మిత్ర ఆన్‌లైన్ Gemini AI మరియు పంట వ్యాధి నిర్ధారణ సేవల కోసం యాక్టివ్ ఇంటర్నెట్ కనెక్షన్ అవసరం. దయచేసి Wi-Fi లేదా మొబైల్ డేటా ఆన్ చేసి మళ్ళీ ప్రయత్నించండి.
+            </p>
+            <button id="retryConnectionBtn" class="btn-emerald btn-block" type="button">🔄 మళ్ళీ ప్రయత్నించండి (Retry Connection)</button>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
+         2. MODERN LOGIN & REGISTRATION SCREEN
+    ═══════════════════════════════════════════════════════ -->
+    <section id="authView" class="auth-view">
+        <div class="auth-bg-glow"></div>
+        <div class="auth-container">
+            <div class="auth-brand">
+                <img src="/static/logo.png" alt="AI Rythu Mitra" class="auth-logo">
+                <h1>AI రైతు మిత్ర</h1>
+                <p>మీ స్మార్ట్ తెలుగు వ్యవసాయ సహాయకుడు</p>
+            </div>
+
+            <div class="auth-card">
+                <div class="auth-tabs" role="tablist">
+                    <button id="authTabLogin" class="auth-tab active" type="button" role="tab">లాగిన్ (Login)</button>
+                    <button id="authTabRegister" class="auth-tab" type="button" role="tab">కొత్త ఖాతా (Register)</button>
+                </div>
+
+                <div id="authAlert" class="auth-alert hidden" role="alert"></div>
+
+                <!-- LOGIN FORM -->
+                <form id="loginForm" class="auth-form" autocomplete="on">
+                    <div class="field-group">
+                        <label for="loginIdentifier">మొబైల్ నంబర్ లేదా ఇమెయిల్</label>
+                        <input id="loginIdentifier" type="text" placeholder="10 అంకెల మొబైల్ నంబర్ లేదా email" required>
+                    </div>
+                    <div class="field-group">
+                        <label for="loginPassword">పాస్‌వర్డ్ (Password)</label>
+                        <div class="pw-wrap">
+                            <input id="loginPassword" type="password" placeholder="మీ పాస్‌వర్డ్ నమోదు చేయండి" required minlength="6">
+                            <button class="pw-toggle" type="button" data-target="loginPassword" aria-label="Show password">👁️</button>
+                        </div>
+                    </div>
+                    <div class="auth-row">
+                        <label class="check-label">
+                            <input id="rememberMeCheck" type="checkbox" checked>
+                            <span>లాగిన్ గుర్తుంచుకోండి</span>
+                        </label>
+                        <button id="openForgotBtn" class="link-btn" type="button">పాస్‌వర్డ్ మర్చిపోయారా?</button>
+                    </div>
+                    <button id="loginSubmitBtn" class="btn-emerald btn-block" type="submit">లాగిన్ అవ్వండి</button>
+                </form>
+
+                <!-- REGISTRATION FORM -->
+                <form id="registerForm" class="auth-form hidden" autocomplete="on">
+                    <div class="field-group">
+                        <label for="regName">రైతు పేరు (Farmer Name)</label>
+                        <input id="regName" type="text" placeholder="మీ పూర్తి పేరు" required minlength="2">
+                    </div>
+                    <div class="field-group">
+                        <label for="regPhone">మొబైల్ నంబర్ (10 అంకెలు)</label>
+                        <input id="regPhone" type="tel" placeholder="9876543210" required maxlength="13">
+                    </div>
+                    <div class="field-group">
+                        <label for="regEmail">ఇమెయిల్ (ఐచ్ఛికం / Optional)</label>
+                        <input id="regEmail" type="email" placeholder="example@gmail.com">
+                    </div>
+                    <div class="field-group">
+                        <label for="regPassword">పాస్‌వర్డ్ (కనీసం 6 అక్షరాలు)</label>
+                        <div class="pw-wrap">
+                            <input id="regPassword" type="password" placeholder="కొత్త పాస్‌వర్డ్" required minlength="6">
+                            <button class="pw-toggle" type="button" data-target="regPassword" aria-label="Show password">👁️</button>
+                        </div>
+                    </div>
+                    <div class="field-group">
+                        <label for="regConfirm">పాస్‌వర్డ్ నిర్ధారణ (Confirm Password)</label>
+                        <div class="pw-wrap">
+                            <input id="regConfirm" type="password" placeholder="మళ్ళీ పాస్‌వర్డ్ నమోదు చేయండి" required minlength="6">
+                            <button class="pw-toggle" type="button" data-target="regConfirm" aria-label="Show password">👁️</button>
+                        </div>
+                    </div>
+                    <button id="registerSubmitBtn" class="btn-emerald btn-block" type="submit">ఖాతా సృష్టించండి</button>
+                </form>
+
+                <div class="auth-footer-links">
+                    <button id="openTermsBtn" class="link-btn muted" type="button">నిబంధనలు (Terms)</button>
+                    <span>•</span>
+                    <button id="openPrivacyBtn" class="link-btn muted" type="button">గోప్యతా విధానం (Privacy)</button>
                 </div>
             </div>
-            <div class="app-bar-actions">
-                <span id="networkBadge" class="conn-pill">● ఆన్‌లైన్</span>
-                <span id="syncPendingBadge" class="conn-pill warning hidden">● Sync (0)</span>
-                <button id="topProfileBtn" class="icon-btn" type="button" aria-label="ప్రొఫైల్ మరియు సెట్టింగ్స్">👤</button>
+        </div>
+    </section>
+
+    <!-- FORGOT PASSWORD & TERMS MODAL -->
+    <div id="infoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-sheet">
+            <div class="modal-head">
+                <h3 id="infoModalTitle">సమాచారం</h3>
+                <button id="closeInfoModalBtn" class="icon-close" type="button">✕</button>
+            </div>
+            <div id="infoModalBody" class="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
+         3. MAIN APPLICATION SHELL (ONBOARDING + DASHBOARD)
+    ═══════════════════════════════════════════════════════ -->
+    <div id="appShell" class="app-shell hidden">
+        <!-- Top Header -->
+        <header class="app-header">
+            <div class="header-brand">
+                <img src="/static/logo.png" alt="AI Rythu Mitra" class="header-logo">
+                <div>
+                    <div class="header-title">AI రైతు మిత్ర</div>
+                    <div id="headerSubtitle" class="header-sub">ఆన్‌లైన్ Gemini AI</div>
+                </div>
+            </div>
+            <div class="header-actions">
+                <span id="connPill" class="conn-pill online">● ఆన్‌లైన్</span>
+                <button id="headerProfileBtn" class="avatar-chip-btn" type="button" aria-label="ప్రొఫైల్">👤</button>
             </div>
         </header>
 
-        <!-- Transient Notice Banner -->
-        <div id="noticeBanner" class="notice-banner" role="alert"></div>
+        <div id="toastBanner" class="toast-banner hidden" role="status"></div>
 
-        <!-- Main Split / Stacked Workspace -->
-        <div class="workspace-body">
-            <!-- Persistent 3D Rythu Mitra Stage (Head-to-Chest) -->
-            <section class="avatar-pane" aria-label="3D Rythu Mitra Assistant">
+        <!-- MAIN WORKSPACE -->
+        <main class="workspace">
+            <!-- PERSISTENT 3D ASSISTANT STAGE (Full-screen on Onboarding & Assistant tab) -->
+            <section id="avatarStageWrap" class="avatar-stage-wrap" aria-label="3D AI Rythu Mitra">
+                <div class="agri-bg-particles" aria-hidden="true"></div>
                 <div id="avatarStage" class="avatar-stage"></div>
-                <div id="avatarLoader" class="avatar-loader">🌾 రైతు మిత్ర సిద్ధమవుతోంది...</div>
-                <div class="avatar-overlay-bar">
+                <div id="avatarLoader" class="avatar-loader">
+                    <div class="spinner-ring"></div>
+                    <span>🌾 రైతు మిత్ర 3D సహాయకుడు సిద్ధమవుతున్నారు...</span>
+                </div>
+                <div class="avatar-status-hud">
                     <div id="statePill" class="state-pill" data-state="idle">
                         <span class="state-dot"></span>
                         <span id="stateText">సిద్ధంగా ఉన్నాను</span>
                     </div>
-                    <canvas id="waveformCanvas" class="waveform-canvas" width="140" height="26"></canvas>
+                    <canvas id="waveformCanvas" class="waveform-canvas" width="130" height="24"></canvas>
                 </div>
             </section>
 
-            <!-- Tabbed Android Content Pane -->
-            <main class="content-pane">
-                <!-- TAB 1: HOME (Voice & Transcript) -->
-                <section id="tabHome" class="tab-view active">
-                    <div class="greeting-card">
-                        <div class="greeting-title">🙏 నమస్కారం రైతు గారూ!</div>
-                        <p class="greeting-sub">మీ పంట సమస్యల గురించి తెలుగులో మాట్లాడండి లేదా ఆకు ఫోటో పంపండి.</p>
+            <!-- A. AUTOMATIC FULL-SCREEN 3D FARMER ONBOARDING OVERLAY -->
+            <section id="onboardingOverlay" class="onboarding-overlay hidden" aria-label="Farmer Onboarding">
+                <div class="onboarding-card">
+                    <div class="onboarding-progress-row">
+                        <span id="onbStepLabel" class="onb-badge">ప్రశ్న 1 / 11</span>
+                        <div class="onb-progress-track">
+                            <div id="onbProgressFill" class="onb-progress-fill" style="width: 9%"></div>
+                        </div>
                     </div>
+                    <p id="onbWelcomeNote" class="onb-welcome hidden"></p>
+                    <h2 id="onbQuestionText" class="onb-question">మీ పేరు ఏమిటి?</h2>
 
-                    <div id="transcriptDrawer" class="transcript-card">
-                        <div class="card-header">
-                            <span>💬 సంభాషణ వివరాలు</span>
-                            <div class="card-actions">
-                                <button id="clearTranscriptBtn" class="btn-chip" type="button">క్లియర్</button>
-                                <button id="toggleTranscriptBtn" class="btn-chip" type="button">దాచు / చూపు</button>
+                    <div id="onbQuickChips" class="onb-chips"></div>
+
+                    <div class="onb-input-row">
+                        <button id="onbVoiceBtn" class="btn-mic-round" type="button" title="తెలుగులో మాట్లాడండి">🎙️</button>
+                        <input id="onbTextInput" type="text" placeholder="ఇక్కడ టైప్ చేయండి లేదా మైక్ నొక్కండి..." autocomplete="off">
+                        <button id="onbNextBtn" class="btn-emerald" type="button">తర్వాత ➔</button>
+                    </div>
+                    <div id="onbFeedback" class="onb-feedback hidden"></div>
+
+                    <div class="onb-actions-row">
+                        <button id="onbBackBtn" class="btn-ghost-sm" type="button">⬅️ వెనుకకు</button>
+                        <button id="onbSkipBtn" class="btn-ghost-sm hidden" type="button">దాటవేయి (Skip)</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- B. TAB 1: FULL-SCREEN 3D VOICE ASSISTANT OVERLAY -->
+            <section id="tabAssistant" class="tab-panel active assistant-hud-panel">
+                <div class="assistant-bottom-hud">
+                    <div id="transcriptCard" class="transcript-glass">
+                        <div class="transcript-head">
+                            <span>💬 సంభాషణ</span>
+                            <div class="transcript-head-actions">
+                                <button id="clearTranscriptBtn" class="chip-btn" type="button">క్లియర్</button>
+                                <button id="toggleTranscriptBtn" class="chip-btn" type="button">దాచు</button>
                             </div>
                         </div>
                         <div id="transcriptList" class="transcript-list"></div>
                     </div>
 
-                    <div id="offlineInputBar" class="text-input-row">
-                        <input id="offlineTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి..." autocomplete="off">
-                        <button id="offlineSendBtn" class="btn-send" type="button">పంపు</button>
+                    <div class="chat-input-bar">
+                        <input id="chatTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి..." autocomplete="off">
+                        <button id="chatSendBtn" class="btn-emerald-sm" type="button">పంపు</button>
                     </div>
 
-                    <div class="primary-voice-bar">
-                        <button id="startCallBtn" class="btn-primary-pill" type="button">🎙️ మాట్లాడటం ప్రారంభించండి</button>
-                        <button id="muteBtn" class="btn-secondary-pill hidden" type="button">🔇 మ్యూట్</button>
-                        <button id="quickDiagBtn" class="btn-secondary-pill" type="button">📷 పంట పరీక్ష</button>
-                        <button id="endCallBtn" class="btn-danger-pill hidden" type="button">📞 ముగించు</button>
+                    <div class="voice-controls-bar">
+                        <button id="startCallBtn" class="btn-voice-primary" type="button">🎙️ మాట్లాడండి</button>
+                        <button id="muteBtn" class="btn-voice-secondary hidden" type="button">🔇 మ్యూట్</button>
+                        <button id="endCallBtn" class="btn-voice-danger hidden" type="button">📞 ఆపు</button>
+                        <button id="quickDiagBtn" class="btn-voice-secondary" type="button">📷 పంట పరీక్ష</button>
                     </div>
-                </section>
+                </div>
+            </section>
 
-                <!-- TAB 2: CROP DIAGNOSIS (Camera + Gallery + Unified Result) -->
-                <section id="tabDiagnosis" class="tab-view hidden">
-                    <!-- Dual Capture Card (Camera + Gallery ALWAYS visible) -->
-                    <div class="android-card capture-card">
-                        <div class="card-header">
-                            <span>🌿 పంట ఆకు పరీక్ష</span>
-                            <span id="camPermBadge" class="mini-status">📷 సిద్ధం</span>
+            <!-- C. TAB 2: CROP DIAGNOSIS -->
+            <section id="tabDiagnosis" class="tab-panel page-panel hidden">
+                <div class="page-scroll">
+                    <div class="section-card">
+                        <h2 class="card-title">🌿 ఆన్‌లైన్ పంట వ్యాధి నిర్ధారణ</h2>
+                        <p class="card-desc">స్పష్టమైన ఆకు లేదా మొక్క ఫోటో తీసి పంపండి. మీ పొలం వివరాలతో కలిపి Gemini AI విశ్లేషిస్తుంది.</p>
+
+                        <div class="upload-actions-grid">
+                            <button id="openCameraBtn" class="btn-emerald" type="button">📷 కెమెరాతో ఫోటో</button>
+                            <button id="openGalleryBtn" class="btn-outline" type="button">🖼️ గ్యాలరీ నుండి</button>
+                            <input id="galleryFileInput" type="file" accept="image/*" class="hidden">
+                            <input id="cameraFileInput" type="file" accept="image/*" capture="environment" class="hidden">
                         </div>
 
-                        <div class="dual-action-row">
-                            <button id="cameraBtn" class="btn-action-primary" type="button">📷 కెమెరాతో ఫోటో తీయండి</button>
-                            <button id="galleryFallbackBtn" class="btn-action-secondary" type="button">🖼️ గ్యాలరీ నుండి ఫోటో ఎంచుకోండి</button>
-                            <input id="galleryFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden">
+                        <!-- Live WebRTC Camera -->
+                        <div id="cameraBox" class="camera-box hidden">
+                            <video id="cameraVideo" autoplay playsinline muted></video>
+                            <div class="camera-bar">
+                                <button id="capturePhotoBtn" class="btn-emerald" type="button">📸 ఫోటో తీయి</button>
+                                <button id="closeCameraBtn" class="btn-outline" type="button">మూసివేయి</button>
+                            </div>
                         </div>
 
-                        <!-- Live Camera & Image Preview Area -->
-                        <div id="cameraModal" class="camera-box hidden">
-                            <div id="cameraPermissionView" class="perm-note hidden">
-                                <p id="cameraReasonText"></p>
-                                <button id="allowCameraBtn" class="btn-chip" type="button">📷 కెమెరా అనుమతించు</button>
+                        <!-- Image Preview -->
+                        <div id="previewBox" class="preview-box hidden">
+                            <img id="previewImage" alt="Selected crop photo">
+                            <div class="preview-actions">
+                                <button id="analyzeCropBtn" class="btn-emerald" type="button">🔍 పంటను విశ్లేషించు</button>
+                                <button id="clearPhotoBtn" class="btn-outline" type="button">మరో ఫోటో</button>
                             </div>
-                            <div id="cameraPreviewView" class="hidden">
-                                <div class="camera-frame">
-                                    <video id="cameraVideo" autoplay playsinline muted></video>
-                                    <img id="capturedPreviewImg" class="hidden" alt="Selected leaf">
-                                    <div class="leaf-guide-box"></div>
-                                    <canvas id="cameraCanvas" class="hidden"></canvas>
-                                </div>
-                                <div id="uploadSizeInfo" class="upload-meta hidden"></div>
-                                <div id="uploadProgressWrap" class="upload-progress hidden">
-                                    <div id="uploadProgressBar" class="upload-progress-fill"></div>
-                                </div>
-                                <div class="dual-action-row" style="margin-top:10px;">
-                                    <button id="capturePhotoBtn" class="btn-action-primary" type="button">📸 ఫోటో తీయండి</button>
-                                    <button id="retakePhotoBtn" class="btn-action-secondary hidden" type="button">↩️ మళ్ళీ తీయండి</button>
-                                    <button id="confirmPhotoBtn" class="btn-action-primary hidden" type="button">🔍 పంట పరీక్షించు</button>
-                                    <button id="cancelUploadBtn" class="btn-danger-pill hidden" type="button">✕ ఆపు</button>
-                                    <button id="closeCameraBtn" class="btn-chip" type="button">✕ మూసివేయి</button>
-                                </div>
-                            </div>
-                            <div id="cameraResultView" class="hidden">
-                                <div id="diagnosisSummaryBox" class="diag-box"></div>
-                            </div>
+                        </div>
+
+                        <!-- Loading State -->
+                        <div id="diagLoader" class="diag-loader hidden">
+                            <div class="spinner-ring"></div>
+                            <p>Gemini AI మీ పంట చిత్రాన్ని పరిశీలిస్తోంది...</p>
                         </div>
                     </div>
 
-                    <!-- Unified Diagnosis Result Panel -->
-                    <aside id="visualContextPanel" class="android-card result-card hidden" aria-label="పంట నిర్ధారణ మరియు చికిత్స">
-                        <div class="card-header">
-                            <span id="ctxCropDisease" class="ctx-title">పంట పరీక్ష ఫలితం</span>
-                            <div style="display:flex;gap:6px;">
-                                <button id="readAloudBtn" class="btn-chip" type="button">🔊 వినిపించు</button>
-                                <button id="closeCtxPanelBtn" class="btn-chip" type="button">✕</button>
-                            </div>
-                        </div>
-                        <div class="ctx-meta-row">
-                            <span id="ctxHealthBadge" class="ctx-badge">-</span>
-                            <span id="ctxConfidenceBadge" class="ctx-badge">0%</span>
-                            <span id="ctxSeverityBadge" class="ctx-badge severity">-</span>
-                            <span id="ctxModeBadge" class="ctx-badge">ONLINE</span>
-                        </div>
-                        <div id="ctxPlainSummary" class="ctx-plain-summary"></div>
-                        <div id="ctxCropCandidates" class="ctx-candidates hidden"></div>
-                        <p id="ctxComparisonNote" class="ctx-compare hidden"></p>
-                        <p id="ctxUncertaintyNote" class="ctx-warning hidden"></p>
-                        <p id="ctxSymptoms" class="ctx-symptoms"></p>
-                        <p id="ctxCause" class="ctx-cause hidden"></p>
-                        <div id="ctxOtherDiagnoses" class="ctx-other hidden"></div>
-                        <div id="ctxSmartQuestions" class="ctx-questions hidden"></div>
-                        <details id="ctxScientificDetails" class="ctx-scientific-details">
-                            <summary>🔬 శాస్త్రీయ వివరాలు (Scientific Details)</summary>
-                            <p id="ctxScientificText" style="margin-top:4px;"></p>
-                        </details>
-
-                        <div id="ctxUnifiedSections" class="ctx-unified">
-                            <div class="ctx-section-block">
-                                <h4>🌱 సేంద్రియ మందులు / సహజ నివారణ పద్ధతులు</h4>
-                                <ul id="ctxOrganicList" class="ctx-list"></ul>
-                            </div>
-                            <div class="ctx-section-block">
-                                <h4>🧪 రసాయన మందులు</h4>
-                                <ul id="ctxChemicalList" class="ctx-list"></ul>
-                            </div>
-                            <div class="ctx-section-block">
-                                <h4>🛡️ నివారణ చర్యలు</h4>
-                                <ul id="ctxPreventionList" class="ctx-list"></ul>
-                            </div>
-                            <div class="ctx-section-block">
-                                <h4>🎥 ఈ వ్యాధికి సంబంధించిన వీడియోలు చూడండి</h4>
-                                <div id="ctxVideoList" class="ctx-video-list"></div>
-                            </div>
-                        </div>
-
-                        <div class="ctx-tabs" style="margin-top:6px;">
-                            <button class="ctx-tab" data-tab="lifecycle" type="button">🌾 పూర్తి సలహాలు</button>
-                            <button class="ctx-tab" data-tab="nextcrop" type="button">🔄 తర్వాత పంట</button>
-                        </div>
-                        <div id="ctxAdvisoryBody" class="hidden"></div>
-
-                        <div class="ctx-footer-actions">
-                            <button id="saveDiagnosisBtn" class="btn-action-primary" type="button">💾 నివేదిక సేవ్ చేయి</button>
-                        </div>
-                    </aside>
-                </section>
-
-                <!-- TAB 3: FARMER HISTORY -->
-                <section id="tabHistory" class="tab-view hidden">
-                    <div class="android-card">
-                        <div class="card-header">
-                            <span>🕒 నా పంట నిర్ధారణ చరిత్ర</span>
-                            <button id="refreshHistoryBtn" class="btn-chip" type="button">🔄 రిఫ్రెష్</button>
-                        </div>
-                        <div id="historyModalList" class="history-modal-list"></div>
-                    </div>
-                </section>
-
-                <!-- TAB 4: FARMER PROFILE & SETTINGS -->
-                <section id="tabProfile" class="tab-view hidden">
-                    <div class="android-card">
-                        <div class="card-header">
-                            <span>👤 రైతు పంట ప్రొఫైల్ & సెట్టింగ్స్</span>
-                        </div>
-                        <div class="profile-form">
-                            <label>ప్రస్తుత పంట <input id="profCrop" placeholder="ఉదా: మిరప, వరి, టమాటా"></label>
-                            <label>నేల రకం <input id="profSoil" placeholder="ఉదా: ఎర్ర నేల, నల్లరేగడి"></label>
-                            <label>నీటి పారుదల <input id="profIrrigation" placeholder="ఉదా: డ్రిప్, కాలువ"></label>
-                            <label>ప్రాంతం / జిల్లా <input id="profDistrict" placeholder="ఉదా: గుంటూరు"></label>
-                            <button id="saveProfileBtn" class="btn-action-primary" type="button">💾 ప్రొఫైల్ సేవ్ చేయి</button>
-                        </div>
-                        <div class="setting-row">
-                            <div style="flex:1;">
-                                <strong>🌐 ఆన్‌లైన్ సర్వర్ URL (Gemini / Sync)</strong>
-                                <div class="setting-sub">ల్యాప్‌టాప్ లేకుండా ఆన్‌లైన్ Gemini కోసం మీ HTTPS సర్వర్ URL నమోదు చేయండి</div>
-                                <div style="display:flex;gap:6px;margin-top:6px;">
-                                    <input id="backendUrlInput" type="url" placeholder="https://your-server.example.com" style="flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--card-border);background:rgba(4,16,9,0.9);color:var(--text-main);font-size:0.78rem;">
-                                    <button id="saveBackendUrlBtn" class="btn-chip" type="button">సేవ్</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="setting-row">
+                    <!-- Diagnosis Result Card -->
+                    <div id="diagnosisResultCard" class="section-card result-card hidden">
+                        <div class="result-top-row">
                             <div>
-                                <strong>📶 తక్కువ డేటా మోడ్ (Low Data)</strong>
-                                <div class="setting-sub">గ్రామీణ 2G/3G నెట్‌వర్క్‌లలో డేటా ఆదా చేస్తుంది</div>
+                                <span id="resQualityBadge" class="badge-pill">నాణ్యత: Good</span>
+                                <h3 id="resCropTitle" class="result-crop">పంట</h3>
+                                <div id="resDiseaseTitle" class="result-disease">వ్యాధి</div>
                             </div>
-                            <button id="lowDataToggleBtn" class="btn-chip" type="button">ఆఫ్</button>
-                        </div>
-                        <div class="setting-row">
-                            <div style="flex:1;">
-                                <strong>🌐 ఆన్‌లైన్ సర్వర్ URL (Gemini / Sync)</strong>
-                                <div class="setting-sub">ల్యాప్‌టాప్ లేకుండా ఆన్‌లైన్ Gemini కోసం మీ HTTPS సర్వర్ URL నమోదు చేయండి</div>
-                                <div style="display:flex;gap:6px;margin-top:6px;">
-                                    <input id="backendUrlInput" type="url" placeholder="https://your-server.example.com" style="flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--card-border);background:rgba(4,16,9,0.9);color:var(--text-main);font-size:0.78rem;">
-                                    <button id="saveBackendUrlBtn" class="btn-chip" type="button">సేవ్</button>
-                                </div>
+                            <div class="conf-circle">
+                                <span id="resConfidence">--%</span>
+                                <small>నమ్మకం</small>
                             </div>
                         </div>
-                        <div class="setting-row">
-                            <div>
-                                <strong>🎤 మైక్రోఫోన్ స్థితి</strong>
-                                <div id="micPermBadge" class="setting-sub">సిద్ధం</div>
-                            </div>
-                            <a href="/cropdoc" class="btn-chip" style="text-decoration:none;">🌿 CropDoc Classic</a>
+
+                        <p id="resExplanation" class="result-explanation"></p>
+
+                        <div class="result-subtabs">
+                            <button class="subtab-btn active" data-subtab="symptoms" type="button">లక్షణాలు</button>
+                            <button class="subtab-btn" data-subtab="organic" type="button">సేంద్రియ చికిత్స</button>
+                            <button class="subtab-btn" data-subtab="chemical" type="button">రసాయనిక చికిత్స</button>
+                            <button class="subtab-btn" data-subtab="prevention" type="button">నివారణ & నీరు</button>
+                        </div>
+                        <div id="resSubtabContent" class="subtab-body"></div>
+
+                        <div class="result-footer-actions">
+                            <button id="explainWith3DBtn" class="btn-emerald" type="button">🗣️ 3D సహాయకుడితో వివరించు</button>
+                        </div>
+
+                        <div id="resVideosWrap" class="videos-wrap hidden">
+                            <h4>🎥 సూచన వీడియోలు</h4>
+                            <div id="resVideosList" class="videos-list"></div>
                         </div>
                     </div>
-                </section>
-            </main>
-        </div>
+                </div>
+            </section>
 
-        <!-- Android Bottom Navigation Bar -->
-        <nav class="bottom-nav" aria-label="ప్రధాన నావిగేషన్">
-            <button class="nav-item active" data-nav="home" type="button">
-                <span class="nav-icon">🏠</span>
-                <span class="nav-label">హోమ్</span>
+            <!-- D. TAB 3: MY FARM -->
+            <section id="tabFarm" class="tab-panel page-panel hidden">
+                <div class="page-scroll">
+                    <div class="section-card">
+                        <h2 class="card-title">🚜 నా పొలం వివరాలు</h2>
+                        <div id="farmSummaryGrid" class="farm-grid"></div>
+                    </div>
+
+                    <div class="section-card">
+                        <h2 class="card-title">🌱 పంట దశల సలహా (Crop Lifecycle)</h2>
+                        <div class="inline-form">
+                            <select id="lifecycleCropSelect">
+                                <option value="Tomato">టమాటా (Tomato)</option>
+                                <option value="Chilli">మిరప (Chilli)</option>
+                                <option value="Rice">వరి (Rice)</option>
+                                <option value="Cotton">పత్తి (Cotton)</option>
+                                <option value="Maize">మొక్కజొన్న (Maize)</option>
+                                <option value="Groundnut">వేరుశనగ (Groundnut)</option>
+                                <option value="Banana">అరటి (Banana)</option>
+                            </select>
+                            <button id="loadLifecycleBtn" class="btn-emerald-sm" type="button">చూడు</button>
+                        </div>
+                        <div id="lifecycleList" class="lifecycle-list"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- E. TAB 4: HISTORY -->
+            <section id="tabHistory" class="tab-panel page-panel hidden">
+                <div class="page-scroll">
+                    <div class="section-card">
+                        <div class="card-header-flex">
+                            <h2 class="card-title">📜 పరీక్షల చరిత్ర</h2>
+                            <button id="refreshHistoryBtn" class="chip-btn dark" type="button">🔄 రిఫ్రెష్</button>
+                        </div>
+                        <div id="historyList" class="history-list">
+                            <p class="empty-msg">చరిత్ర లోడ్ అవుతోంది...</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- F. TAB 5: PROFILE & SETTINGS -->
+            <section id="tabProfile" class="tab-panel page-panel hidden">
+                <div class="page-scroll">
+                    <div class="section-card">
+                        <div class="card-header-flex">
+                            <h2 class="card-title">👨‍🌾 రైతు ప్రొఫైల్</h2>
+                            <button id="rerunOnboardingBtn" class="chip-btn dark" type="button">🎙️ 3D ఇంటర్వ్యూ</button>
+                        </div>
+
+                        <form id="profileEditForm" class="profile-form">
+                            <div class="grid-2">
+                                <div class="field-group"><label>పేరు</label><input id="profName" type="text"></div>
+                                <div class="field-group"><label>మొబైల్</label><input id="profPhone" type="tel" readonly></div>
+                                <div class="field-group"><label>గ్రామం</label><input id="profVillage" type="text"></div>
+                                <div class="field-group"><label>మండలం</label><input id="profMandal" type="text"></div>
+                                <div class="field-group"><label>జిల్లా</label><input id="profDistrict" type="text"></div>
+                                <div class="field-group"><label>ప్రస్తుత పంట</label><input id="profCurrentCrop" type="text"></div>
+                                <div class="field-group"><label>ప్రధాన పంటలు</label><input id="profMainCrops" type="text"></div>
+                                <div class="field-group"><label>భూమి విస్తీర్ణం</label><input id="profLandSize" type="text"></div>
+                                <div class="field-group"><label>నేల రకం</label><input id="profSoilType" type="text"></div>
+                                <div class="field-group"><label>నీటి పారుదల</label><input id="profIrrigation" type="text"></div>
+                                <div class="field-group"><label>పంట దశ</label><input id="profCropStage" type="text"></div>
+                                <div class="field-group"><label>అనుభవం</label><input id="profExperience" type="text"></div>
+                            </div>
+                            <div class="field-group">
+                                <label>చికిత్స ప్రాధాన్యత</label>
+                                <select id="profPreference">
+                                    <option value="సేంద్రియ మరియు రసాయనిక పద్ధతులు రెండూ">సేంద్రియ & రసాయనిక రెండూ</option>
+                                    <option value="సేంద్రియ పద్ధతులు">సేంద్రియ పద్ధతులు మాత్రమే</option>
+                                    <option value="రసాయనిక పద్ధతులు">రసాయనిక పద్ధతులు</option>
+                                </select>
+                            </div>
+                            <button id="saveProfileBtn" class="btn-emerald btn-block" type="submit">💾 ప్రొఫైల్ సేవ్ చేయండి</button>
+                        </form>
+                    </div>
+
+                    <div class="section-card">
+                        <h2 class="card-title">🌐 ఆన్‌లైన్ సర్వర్ సెట్టింగ్స్</h2>
+                        <div class="field-group">
+                            <label for="backendUrlInput">Backend HTTPS URL</label>
+                            <div class="inline-form">
+                                <input id="backendUrlInput" type="url" value="https://ai-rythu-mitra-backend.onrender.com">
+                                <button id="saveBackendUrlBtn" class="btn-emerald-sm" type="button">సేవ్</button>
+                            </div>
+                        </div>
+                        <div class="account-danger-row">
+                            <button id="logoutBtn" class="btn-outline" type="button">🚪 లాగ్ అవుట్ (Logout)</button>
+                            <button id="deleteAccountBtn" class="btn-danger-outline" type="button">🗑️ ఖాతా తొలగించు</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- BOTTOM NAVIGATION BAR -->
+        <nav class="bottom-nav" aria-label="Main Navigation">
+            <button class="nav-item active" data-nav="assistant" type="button">
+                <span class="nav-ico">🤖</span>
+                <span>సహాయకుడు</span>
             </button>
             <button class="nav-item" data-nav="diagnosis" type="button">
-                <span class="nav-icon">🌿</span>
-                <span class="nav-label">పంట పరీక్ష</span>
+                <span class="nav-ico">📷</span>
+                <span>పంట పరీక్ష</span>
+            </button>
+            <button class="nav-item" data-nav="farm" type="button">
+                <span class="nav-ico">🚜</span>
+                <span>నా పొలం</span>
             </button>
             <button class="nav-item" data-nav="history" type="button">
-                <span class="nav-icon">🕒</span>
-                <span class="nav-label">చరిత్ర</span>
+                <span class="nav-ico">📜</span>
+                <span>చరిత్ర</span>
             </button>
             <button class="nav-item" data-nav="profile" type="button">
-                <span class="nav-icon">👤</span>
-                <span class="nav-label">ప్రొఫైల్</span>
+                <span class="nav-ico">👤</span>
+                <span>ప్రొఫైల్</span>
             </button>
         </nav>
     </div>
 
-    <!-- Offline CropDoc Engine -->
-    <script src="/static/js/preprocess.js" defer></script>
-    <script src="/static/js/storage.js" defer></script>
-    <script src="/static/js/offline.js?v=13" defer></script>
-
-    <!-- Live 3D Rythu Mitra App -->
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=13"></script>
-
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').catch((err) => {
-                    console.warn('Service Worker registration failed:', err);
-                });
-            });
-        }
-    </script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=14"></script>
 </body>
 
 </html>

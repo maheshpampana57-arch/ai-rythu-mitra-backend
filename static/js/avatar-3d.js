@@ -172,12 +172,12 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Close human conversational framing: upper chest to ~2cm visual space above top of hair
-        const targetY = this._modelBox.min.y + size.y * 0.845;
-        const distance = aspect < 0.78 ? size.y * 0.50 : size.y * 0.51;
-        const lookY = targetY + 0.045;
+        // Full-screen framing: keep complete head & hair well below the top header bar
+        // while keeping hands/torso visible above the bottom conversation HUD
+        const lookY = this._modelBox.min.y + size.y * 0.78;
+        const distance = aspect < 0.78 ? size.y * 0.96 : size.y * 0.78;
 
-        this._baseCamPos.set(center.x, targetY + 0.04, center.z + Math.max(0.75, distance));
+        this._baseCamPos.set(center.x, lookY + 0.03, center.z + Math.max(1.2, distance));
         this._baseLookAt.set(center.x, lookY, center.z);
         this.camera.position.copy(this._baseCamPos);
         this.camera.lookAt(this._baseLookAt);
@@ -307,12 +307,26 @@ export class RythuAvatar3D {
         this.lipSync.enqueueText(text);
     }
 
+    feedSpeechText(text) {
+        this.enqueueSpeechText(text);
+    }
+
     setAudioBands(bands) {
         this.audioBands = bands || { rms: 0, low: 0, mid: 0, high: 0 };
     }
 
     setSpeechAmplitude(level, highFreqEnergy = 0) {
         this.audioBands = { rms: level, low: level, mid: level * 0.8, high: highFreqEnergy };
+    }
+
+    updateAudioEnvelope(env) {
+        if (!env) return;
+        this.audioBands = {
+            rms: Math.max(0, Math.min(1, Number(env.rms) || 0)),
+            low: Math.max(0, Math.min(1, Number(env.low) || 0)),
+            mid: Math.max(0, Math.min(1, Number(env.mid) || 0)),
+            high: Math.max(0, Math.min(1, Number(env.high) || 0)),
+        };
     }
 
     _setMorph(name, value) {

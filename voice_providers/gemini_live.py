@@ -43,6 +43,7 @@ class SessionMemory:
     crop_name: Optional[str] = None
     current_problem: Optional[str] = None
     latest_diagnosis: Optional[Dict[str, Any]] = None
+    farmer_profile: Optional[Dict[str, Any]] = None
     uploaded_images_count: int = 0
     recent_turns: List[Dict[str, str]] = field(default_factory=list)
     max_turns: int = 12
@@ -65,6 +66,15 @@ class SessionMemory:
 
     def build_reconnect_summary(self) -> str:
         parts = []
+        if self.farmer_profile:
+            fp = self.farmer_profile
+            prof_bits = [
+                f"{k}: {fp.get(k)}"
+                for k in ("farmer_name", "village", "mandal", "district", "current_crop", "main_crops", "land_size", "soil_type", "irrigation_method", "crop_stage", "farming_experience", "treatment_preference")
+                if fp.get(k)
+            ]
+            if prof_bits:
+                parts.append("Farmer profile -> " + ", ".join(prof_bits) + ".")
         if self.crop_name:
             parts.append(f"Farmer's crop: {self.crop_name}.")
         if self.current_problem:
@@ -199,10 +209,29 @@ class GeminiLiveProvider(BaseVoiceProvider):
             http_options={"api_version": "v1beta"},
         )
 
+        sys_text = RYTHU_MITRA_SYSTEM_INSTRUCTION
+        if self.memory.farmer_profile:
+            fp = self.memory.farmer_profile
+            prof_lines = [
+                f"- {k}: {fp.get(k)}"
+                for k in (
+                    "farmer_name", "village", "mandal", "district",
+                    "main_crops", "current_crop", "land_size",
+                    "soil_type", "irrigation_method", "crop_stage",
+                    "farming_experience", "treatment_preference",
+                )
+                if fp.get(k)
+            ]
+            if prof_lines:
+                sys_text += (
+                    "\n\nరైతు ప్రొఫైల్ వివరాలు (సందర్భం కోసం మాత్రమే — ఫోటో లేదా లక్షణాలు లేకుండా వ్యాధిని ఊహించవద్దు):\n"
+                    + "\n".join(prof_lines)
+                )
+
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(
-                parts=[types.Part(text=RYTHU_MITRA_SYSTEM_INSTRUCTION)]
+                parts=[types.Part(text=sys_text)]
             ),
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(

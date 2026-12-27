@@ -1,39 +1,64 @@
 """
 FastAPI WebSocket & REST router for AI Rythu Mitra real-time voice conversation.
-Preserves CropDoc's existing /predict endpoints and connects them to Gemini Live.
+Milestone 13: Online-only Gemini Live & Gemini Chat with authenticated farmer profile context.
 """
 
 import asyncio
 import base64
 import json
 import os
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from voice_providers import GeminiLiveProvider, OfflineTeluguAssistant
-from voice_providers.gemini_live import SessionMemory
+from voice_providers import GeminiLiveProvider
+from voice_providers.gemini_live import RYTHU_MITRA_SYSTEM_INSTRUCTION, SessionMemory
 
 router = APIRouter()
 
 _knowledge_base: Dict[str, Any] = {}
-_offline_assistant: OfflineTeluguAssistant | None = None
+_auth_store = None
 
 
-def init_voice_router(knowledge_base: Dict[str, Any]) -> None:
-    """Initialize shared knowledge base reference for voice endpoints."""
-    global _knowledge_base, _offline_assistant
+def init_voice_router(knowledge_base: Dict[str, Any], auth_store=None) -> None:
+    """Initialize shared knowledge base and auth/profile store references."""
+    global _knowledge_base, _auth_store
     _knowledge_base = knowledge_base or {}
-    _offline_assistant = OfflineTeluguAssistant(_knowledge_base)
-
-
-class OfflineReplyRequest(BaseModel):
-    text: str = ""
+    _auth_store = auth_store
 
 
 class DiagnosisExplainRequest(BaseModel):
     prediction: Dict[str, Any]
+    farmer_profile: Optional[Dict[str, Any]] = None
+
+
+class OnlineChatRequest(BaseModel):
+    text: str
+    farmer_profile: Optional[Dict[str, Any]] = None
+    history: list[Dict[str, str]] = []
+
+
+def _profile_context_block(profile: Optional[Dict[str, Any]]) -> str:
+    if not profile:
+        return ""
+    lines = [
+        f"- {k}: {profile.get(k)}"
+        for k in (
+            "farmer_name", "village", "mandal", "district",
+            "main_crops", "current_crop", "land_size",
+            "soil_type", "irrigation_method", "crop_stage",
+            "farming_experience", "treatment_preference",
+        )
+        if profile.get(k)
+    ]
+    if not lines:
+        return ""
+    return (
+        "\n\nFarmer Profile Context (use to personalize irrigation, fertilizer, "
+        "organic/chemical advice, and crop stage guidance; never fabricate diseases):\n"
+        + "\n".join(lines)
+    )
 
 
 @router.get("/api/voice/status")
@@ -47,67 +72,112 @@ async def voice_status():
         "voice": provider.voice_name,
         "has_api_key": has_key,
         "ready": provider.is_configured(),
-        "offline_fallback_ready": True,
+        "online_only": True,
     }
 
 
-@router.post("/api/voice/offline-reply")
-async def offline_reply(payload: OfflineReplyRequest):
-    """Local rule-based Telugu response when offline or without live credentials."""
-    assistant = _offline_assistant or OfflineTeluguAssistant(_knowledge_base)
-    return assistant.reply(payload.text)
+@router.post("/api/ai/chat")
+async def online_ai_chat(payload: OnlineChatRequest):
+    """Online Gemini text conversation endpoint with farmer profile context."""
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message text is required.")
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini API key is not configured on the server.",
+        )
+
+    model_name = (
+        os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite").strip()
+        or "gemini-3.5-flash-lite"
+    )
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key, http_options={"timeout": 15000})
+        sys_prompt = RYTHU_MITRA_SYSTEM_INSTRUCTION + _profile_context_block(
+            payload.farmer_profile
+        )
+        history_lines = []
+        for turn in (payload.history or [])[-6:]:
+            role = "Farmer" if turn.get("role") == "user" else "AI Rythu Mitra"
+            if turn.get("text"):
+                history_lines.append(f"{role}: {turn['text']}")
+        prompt = (
+            ("\n".join(history_lines) + "\n") if history_lines else ""
+        ) + f"Farmer: {text}\nAI Rythu Mitra (reply concisely in warm natural Telugu, 2-4 sentences):"
+
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=sys_prompt,
+                temperature=0.4,
+            ),
+        )
+        reply = (resp.text or "").strip()
+        return {
+            "mode": "online",
+            "model": model_name,
+            "telugu_text": reply,
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Online Gemini chat failed: {exc}",
+        )
 
 
 @router.post("/api/voice/explain-diagnosis")
 async def explain_diagnosis(payload: DiagnosisExplainRequest):
-    """Generate a concise Telugu spoken summary for a CropDoc prediction."""
-    assistant = _offline_assistant or OfflineTeluguAssistant(_knowledge_base)
+    """Generate a concise Telugu spoken summary for an online CropDoc prediction."""
+    pred = payload.prediction or {}
+    crop_te = pred.get("crop_te") or pred.get("crop") or "మీ పంట"
+    disease = pred.get("disease") or "సమస్య"
+    exp = (pred.get("explanation_te") or "").strip()
+    if exp:
+        return {"telugu_text": exp}
+    if pred.get("is_healthy"):
+        return {
+            "telugu_text": f"రైతన్నా, మీ {crop_te} పంట ఆరోగ్యంగా కనిపిస్తోంది. సమయానికి నీరు మరియు సంరక్షణ కొనసాగించండి."
+        }
     return {
-        "telugu_text": assistant.explain_diagnosis_telugu(payload.prediction),
+        "telugu_text": (
+            f"రైతన్నా, మీ {crop_te} పంటలో {disease} లక్షణాలు కనిపిస్తున్నాయి. "
+            f"కింద ఇచ్చిన సేంద్రియ మరియు రసాయన నివారణ సూచనలు పాటించండి."
+        )
     }
 
 
 @router.websocket("/ws/voice")
-async def voice_websocket(websocket: WebSocket):
+async def voice_websocket(
+    websocket: WebSocket,
+    token: Optional[str] = Query(None),
+):
     """
-    Bidirectional WebSocket bridge between the browser and Gemini Live API.
-    - Client -> Server:
-        * binary frames: 16kHz 16-bit LE mono PCM audio chunks
-        * JSON text frames:
-            {"type": "text", "text": "..."}
-            {"type": "image", "data": "<base64-jpeg>", "prompt": "..."}
-            {"type": "diagnosis_result", "prediction": {...}}
-            {"type": "audio_stream_end"}
-            {"type": "tool_response", "id": "...", "name": "...", "result": {...}}
-            {"type": "ping"}
-            {"type": "stop"}
-    - Server -> Client:
-        * binary frames: 24kHz 16-bit LE mono PCM audio chunks from Gemini Live
-        * JSON text frames:
-            {"type": "ready", "provider": "gemini-live", "model": "..."}
-            {"type": "provider_unavailable", "reason": "...", "message_te": "..."}
-            {"type": "input_transcript", "text": "..."}
-            {"type": "output_transcript", "text": "..."}
-            {"type": "turn_complete"}
-            {"type": "interrupted"}
-            {"type": "camera_request", "call_id": "...", "reason": "...", "crop_hint": "..."}
-            {"type": "go_away", "time_left": "..."}
-            {"type": "error", "message": "..."}
+    Bidirectional WebSocket bridge between the client and Gemini Live API.
+    Optionally loads authenticated farmer profile via ?token=<bearer_token>.
     """
     await websocket.accept()
 
     session_memory = SessionMemory()
+    if token and _auth_store is not None:
+        user = _auth_store.validate_session(token)
+        if user:
+            session_memory.farmer_profile = _auth_store.get_profile(user["id"])
+
     provider = GeminiLiveProvider(_knowledge_base, session_memory=session_memory)
     if not provider.is_configured():
         await websocket.send_json({
             "type": "provider_unavailable",
             "provider": provider.provider_name,
             "reason": "GEMINI_API_KEY is not configured on the backend.",
-            "message_te": (
-                "జెమినీ లైవ్ API కీ బ్యాకెండ్‌లో సెటప్ చేయబడలేదు. "
-                "దయచేసి .env ఫైల్‌లో GEMINI_API_KEY సెట్ చేసి సర్వర్‌ను రీస్టార్ట్ చేయండి. "
-                "అప్పటి వరకు ఆఫ్‌లైన్ లోకల్ సహాయం మరియు CropDoc కెమెరా పరీక్ష ఉపయోగించవచ్చు."
-            ),
+            "message_te": "జెమినీ లైవ్ API కీ బ్యాకెండ్‌లో సెటప్ చేయబడలేదు.",
         })
         await websocket.close(code=1000)
         return
@@ -118,7 +188,7 @@ async def voice_websocket(websocket: WebSocket):
         await websocket.send_json({
             "type": "error",
             "message": f"Failed to connect to Gemini Live: {exc}",
-            "message_te": "జెమినీ లైవ్ సేవకు కనెక్ట్ అవ్వలేకపోయాము. దయచేసి నెట్‌వర్క్ మరియు API కీ పరిశీలించండి.",
+            "message_te": "జెమినీ లైవ్ సేవకు కనెక్ట్ అవ్వలేకపోయాము. దయచేసి ఇంటర్నెట్ కనెక్షన్ పరిశీలించండి.",
         })
         await websocket.close(code=1011)
         return
@@ -175,7 +245,6 @@ async def voice_websocket(websocket: WebSocket):
                             "reason": event.data.get("args", {}).get("reason", ""),
                             "crop_hint": event.data.get("args", {}).get("crop_hint", ""),
                         })
-                        # Acknowledge tool call immediately so Gemini Live stays responsive
                         await provider.send_tool_response(
                             event.data.get("id", ""),
                             "open_crop_camera",
@@ -239,6 +308,8 @@ async def voice_websocket(websocket: WebSocket):
                     session_memory.current_problem = mem["current_problem"]
                 if mem.get("latest_diagnosis"):
                     session_memory.latest_diagnosis = mem["latest_diagnosis"]
+                if isinstance(mem.get("farmer_profile"), dict):
+                    session_memory.farmer_profile = mem["farmer_profile"]
             elif msg_type == "ping":
                 await websocket.send_json({"type": "pong"})
             elif msg_type == "stop":
