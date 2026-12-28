@@ -95,7 +95,12 @@ class RythuMitraApp {
         this.chatHistory = [];
         this.reconnectAttempts = 0;
         this.reconnectTimer = null;
+        this._wsPingTimer = null;
+        this._processingWatchdog = null;
         this._pendingGreetPrompt = '';
+
+        this._starterFarmingType = '';
+        this._starterSelectedCrops = [];
 
         this._onbTranscriptBuffer = '';
         this._onbSettleTimer = null;
@@ -247,6 +252,8 @@ class RythuMitraApp {
     async _enterAuthenticatedApp(user, profile) {
         this.user = user;
         this.profile = profile || {};
+        const regName = (this.profile.farmer_name || this.user?.farmer_name || this.user?.name || '').trim();
+        if (regName) this.profile.farmer_name = regName;
         this.$('authView')?.classList.add('hidden');
         this.$('appShell')?.classList.remove('hidden');
 
@@ -260,18 +267,19 @@ class RythuMitraApp {
         await this._initAudioEngine();
 
         if (!this.profile.onboarding_completed) {
-            this._startOnboardingFlow();
+            this._startVisualStarterWizard();
         } else {
             document.body.dataset.stage = 'app';
+            this.$('starterWizardOverlay')?.classList.add('hidden');
             this.$('onboardingOverlay')?.classList.add('hidden');
             this._switchTab('assistant');
             this._setState(STATES.GREETING);
-            const fname = (this.profile.farmer_name || '').trim();
+            const fname = (this.profile.farmer_name || this.user?.farmer_name || '').trim();
             const greetingMsg = fname
                 ? `నమస్కారం ${fname} గారు! మళ్లీ మిమ్మల్ని కలవడం చాలా సంతోషంగా ఉంది. ఈరోజు మీ ${this.profile.current_crop || 'పంట'} పరిస్థితి ఎలా ఉంది?`
                 : 'నమస్కారం అన్నా! నేను మీ రైతు మిత్రుడిని. మీకు వ్యవసాయంలో సహాయం చేయడానికి ఇక్కడ ఉన్నాను. ఈరోజు మీ పంట పరిస్థితి ఎలా ఉంది?';
             await this._connectGeminiLive({
-                greetPrompt: `రైతుకు ఈ వ్యక్తిగత తెలుగు స్వాగతం ప్రేమగా చెప్పండి: "${greetingMsg}"`,
+                greetPrompt: `రైతు పేరు ${fname || 'రైతు'}. ప్రతి సమాధానంలో రైతును పేరు పెట్టి ప్రేమగా పిలవండి. ముందుగా ఈ తెలుగు స్వాగతం చెప్పండి: "${greetingMsg}"`,
             });
         }
     }
@@ -326,6 +334,15 @@ class RythuMitraApp {
                         this._scheduleOnboardingAnswerCommit(900);
                     } else if (this.appState === STATES.LISTENING) {
                         this._setState(STATES.PROCESSING);
+                        clearTimeout(this._processingWatchdog);
+                        this._processingWatchdog = setTimeout(() => {
+                            if (this.appState === STATES.PROCESSING) {
+                                this._setState(STATES.LISTENING);
+                                if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+                                    this._connectGeminiLive();
+                                }
+                            }
+                        }, 10000);
                     }
                 },
                 onAssistantBands: (bands) => {
@@ -481,11 +498,18 @@ class RythuMitraApp {
                 if (this.ws !== ws) return;
                 this.wsConnecting = false;
                 this.reconnectAttempts = 0;
+                clearInterval(this._wsPingTimer);
+                this._wsPingTimer = setInterval(() => {
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        try { this.ws.send(JSON.stringify({ type: 'ping' })); } catch {}
+                    }
+                }, 20000);
             };
 
             ws.onmessage = (ev) => {
                 if (this.ws !== ws) return;
                 if (ev.data instanceof ArrayBuffer) {
+                    clearTimeout(this._processingWatchdog);
                     if (
                         this.appState !== STATES.GREETING &&
                         this.appState !== STATES.RESULT_EXPLANATION
@@ -514,9 +538,11 @@ class RythuMitraApp {
 
             ws.onclose = () => {
                 if (this.ws !== ws) return;
+                clearInterval(this._wsPingTimer);
+                clearTimeout(this._processingWatchdog);
                 this.wsConnecting = false;
                 this.wsReady = false;
-                if (this.user && this.isOnline && this.reconnectAttempts < 3) {
+                if (this.user && this.isOnline) {
                     this._scheduleReconnect();
                 }
             };
@@ -529,10 +555,15 @@ class RythuMitraApp {
     _handleWsJsonMessage(msg, pendingGreetPrompt = '') {
         if (msg.type === 'ready') {
             this.wsReady = true;
+            this.reconnectAttempts = 0;
+            const profWithUser = {
+                ...(this.profile || {}),
+                farmer_name: (this.profile?.farmer_name || this.user?.farmer_name || '').trim(),
+            };
             this.ws.send(
                 JSON.stringify({
                     type: 'restore_context',
-                    memory: { farmer_profile: this.profile || {} },
+                    memory: { farmer_profile: profWithUser },
                 })
             );
             if (this.isOnboardingActive) {
@@ -545,7 +576,10 @@ class RythuMitraApp {
             return;
         }
 
+        if (msg.type === 'pong') return;
+
         if (msg.type === 'turn_start') {
+            clearTimeout(this._processingWatchdog);
             this.audio?.beginTurn(msg.turn_id);
             if (
                 this.appState !== STATES.GREETING &&
@@ -634,15 +668,18 @@ class RythuMitraApp {
         clearTimeout(this.reconnectTimer);
         this.reconnectAttempts += 1;
         this._setState(STATES.RECONNECTING);
+        const delayMs = Math.min(10000, Math.round(1500 * Math.pow(1.5, Math.min(this.reconnectAttempts - 1, 5))));
         this.reconnectTimer = setTimeout(() => {
             if (this.user && this.isOnline) {
                 this._connectGeminiLive();
             }
-        }, 2000 * this.reconnectAttempts);
+        }, delayMs);
     }
 
     _stopVoiceSession() {
         clearTimeout(this.reconnectTimer);
+        clearInterval(this._wsPingTimer);
+        clearTimeout(this._processingWatchdog);
         clearTimeout(this._onbSettleTimer);
         clearTimeout(this._fallbackSpeakTimer);
         this.wsReady = false;
@@ -667,6 +704,124 @@ class RythuMitraApp {
         this.isMuted = !this.isMuted;
         this.audio?.setMuted(this.isMuted);
         this._setState(this.appState);
+    }
+
+    /* ─── Plantix-Style Visual Starter Wizard (2 Steps) ─── */
+    _startVisualStarterWizard() {
+        const overlay = this.$('starterWizardOverlay');
+        if (!overlay) {
+            this._startOnboardingFlow();
+            return;
+        }
+        const step1 = this.$('starterStep1');
+        const step2 = this.$('starterStep2');
+        const next1 = this.$('starterStep1NextBtn');
+        const skipBtn = this.$('starterSkipBtn');
+        const back2 = this.$('starterStep2BackBtn');
+        const next2 = this.$('starterStep2NextBtn');
+        const cropGrid = this.$('starterCropGrid');
+        const selRow = this.$('starterSelectedRow');
+
+        const STARTER_CROPS = [
+            { name: 'వరి', icon: '🌾' },
+            { name: 'మొక్కజొన్న', icon: '🌽' },
+            { name: 'టమాటా', icon: '🍅' },
+            { name: 'కాప్సికమ్ మరియు మిరప', icon: '🌶️' },
+            { name: 'వంకాయ', icon: '🍆' },
+            { name: 'బెండ', icon: '🫛' },
+            { name: 'దోసకాయ', icon: '🥒' },
+            { name: 'కాకరకాయ', icon: '🥬' },
+            { name: 'గోధుమ', icon: '🌿' },
+            { name: 'మామిడి', icon: '🥭' },
+            { name: 'ఉల్లిపాయ', icon: '🧅' },
+            { name: 'బంగాళదుంప', icon: '🥔' },
+            { name: 'పత్తి', icon: '☁️' },
+            { name: 'వేరుశనగ', icon: '🥜' },
+            { name: 'అరటి', icon: '🍌' },
+        ];
+
+        const renderStarterCrops = () => {
+            if (selRow) {
+                selRow.innerHTML = '';
+                selRow.classList.toggle('hidden', this._starterSelectedCrops.length === 0);
+                this._starterSelectedCrops.forEach((cname) => {
+                    const item = STARTER_CROPS.find((c) => c.name === cname) || { icon: '🌱' };
+                    const pill = document.createElement('div');
+                    pill.className = 'starter-sel-pill';
+                    pill.title = cname;
+                    pill.innerHTML = `<span>${item.icon}</span><button type="button" class="starter-sel-remove" aria-label="Remove">×</button>`;
+                    pill.querySelector('.starter-sel-remove').onclick = () => {
+                        this._starterSelectedCrops = this._starterSelectedCrops.filter((c) => c !== cname);
+                        renderStarterCrops();
+                    };
+                    selRow.appendChild(pill);
+                });
+            }
+            if (cropGrid) {
+                cropGrid.innerHTML = '';
+                STARTER_CROPS.forEach((c) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    const isSel = this._starterSelectedCrops.includes(c.name);
+                    btn.className = `starter-crop-item${isSel ? ' selected' : ''}`;
+                    btn.innerHTML = `<div class="starter-crop-circle">${c.icon}</div><span class="starter-crop-label">${c.name}</span>`;
+                    btn.onclick = () => {
+                        if (this._starterSelectedCrops.includes(c.name)) {
+                            this._starterSelectedCrops = this._starterSelectedCrops.filter((x) => x !== c.name);
+                        } else {
+                            this._starterSelectedCrops.push(c.name);
+                        }
+                        renderStarterCrops();
+                    };
+                    cropGrid.appendChild(btn);
+                });
+            }
+        };
+
+        document.body.dataset.stage = 'onboarding';
+        overlay.classList.remove('hidden');
+        step1?.classList.remove('hidden');
+        step2?.classList.add('hidden');
+        renderStarterCrops();
+
+        document.querySelectorAll('input[name="starterFarmingType"]').forEach((radio) => {
+            radio.onchange = () => {
+                this._starterFarmingType = radio.value;
+                if (next1) next1.disabled = false;
+            };
+        });
+
+        if (skipBtn) {
+            skipBtn.onclick = () => {
+                overlay.classList.add('hidden');
+                this._startOnboardingFlow();
+            };
+        }
+        if (next1) {
+            next1.onclick = () => {
+                step1?.classList.add('hidden');
+                step2?.classList.remove('hidden');
+            };
+        }
+        if (back2) {
+            back2.onclick = () => {
+                step2?.classList.add('hidden');
+                step1?.classList.remove('hidden');
+            };
+        }
+        if (next2) {
+            next2.onclick = () => {
+                if (this._starterSelectedCrops.length > 0) {
+                    this.profile.main_crops = this._starterSelectedCrops.join(', ');
+                    this.profile.current_crop = this._starterSelectedCrops[0];
+                }
+                if (this._starterFarmingType && !this.profile.land_size) {
+                    this.profile.land_size = this._starterFarmingType;
+                }
+                overlay.classList.add('hidden');
+                this._startOnboardingFlow();
+            };
+        }
     }
 
     /* ─── Voice-First 11-Question Farmer Onboarding ─── */

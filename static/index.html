@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=13">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=15">
     <link rel="manifest" href="/static/manifest.json">
 
     <script>
@@ -226,6 +226,60 @@
                         <span id="stateText">సిద్ధంగా ఉన్నాను</span>
                     </div>
                     <canvas id="waveformCanvas" class="waveform-canvas" width="130" height="24"></canvas>
+                </div>
+            </section>
+
+            <!-- A0. PLANTIX-STYLE VISUAL STARTER QUESTIONS (2-Step Wizard) -->
+            <section id="starterWizardOverlay" class="starter-wizard-overlay hidden" aria-label="Starting Questions">
+                <div class="starter-wizard-card">
+                    <!-- Step 1: Farming Environment -->
+                    <div id="starterStep1" class="starter-step">
+                        <div class="starter-illus" aria-hidden="true">
+                            <svg viewBox="0 0 240 135" width="210" height="118">
+                                <ellipse cx="120" cy="72" rx="95" ry="48" fill="#ccfbf1"/>
+                                <circle cx="70" cy="48" r="13" fill="#e08e6d"/>
+                                <path d="M52 105 C52 75 88 75 88 105 Z" fill="#6d28d9"/>
+                                <circle cx="172" cy="52" r="13" fill="#b86b4b"/>
+                                <path d="M154 105 C154 78 190 78 190 105 Z" fill="#facc15"/>
+                                <circle cx="120" cy="40" r="16" fill="#f29b76"/>
+                                <path d="M104 34 Q120 18 136 34 Z" fill="#0f172a"/>
+                                <path d="M90 112 C90 66 150 66 150 112 Z" fill="#e2e8f0"/>
+                                <path d="M132 68 L145 68 L145 110 L132 110 Z" fill="#ec4899" opacity="0.85"/>
+                            </svg>
+                        </div>
+                        <h2 class="starter-title">మిమ్మల్ని ఉత్తమంగా వివరించేదాన్ని ఎంచుకోండి</h2>
+                        <div class="starter-radio-list" id="starterRoleList">
+                            <label class="starter-radio-card">
+                                <span>నా ఇంటి తోటలో పంటలు పండిస్తాను</span>
+                                <input type="radio" name="starterFarmingType" value="ఇంటి తోట (Home Garden)">
+                            </label>
+                            <label class="starter-radio-card">
+                                <span>నేను కుండీలలో పంటలు పండిస్తాను</span>
+                                <input type="radio" name="starterFarmingType" value="కుండీలు (Pots)">
+                            </label>
+                            <label class="starter-radio-card">
+                                <span>నేను పొలాల్లో పంటలు పండిస్తాను</span>
+                                <input type="radio" name="starterFarmingType" value="పొలం (Fields)">
+                            </label>
+                        </div>
+                        <div class="starter-footer">
+                            <button id="starterSkipBtn" class="starter-skip-btn" type="button">స్కిప్ చేయండి</button>
+                            <button id="starterStep1NextBtn" class="starter-next-btn" type="button" disabled>తరువాత</button>
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Select Crops -->
+                    <div id="starterStep2" class="starter-step hidden">
+                        <h2 class="starter-title left">మీ పంటలను ఎంచుకోండి</h2>
+                        <p class="starter-sub">మీరు తర్వాత ఎప్పుడైనా దీన్ని మార్చవచ్చు.</p>
+                        <div id="starterSelectedRow" class="starter-selected-row hidden"></div>
+                        <h3 class="starter-sec-title">ప్రముఖ పంటలు</h3>
+                        <div id="starterCropGrid" class="starter-crop-grid"></div>
+                        <div class="starter-footer right">
+                            <button id="starterStep2BackBtn" class="starter-skip-btn" type="button">వెనుకకు</button>
+                            <button id="starterStep2NextBtn" class="starter-next-btn" type="button">తరువాత</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -503,7 +557,7 @@
         </nav>
     </div>
 
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=14"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=15"></script>
 </body>
 
 </html>

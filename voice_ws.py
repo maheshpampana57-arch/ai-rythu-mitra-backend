@@ -169,7 +169,10 @@ async def voice_websocket(
     if token and _auth_store is not None:
         user = _auth_store.validate_session(token)
         if user:
-            session_memory.farmer_profile = _auth_store.get_profile(user["id"])
+            prof = _auth_store.get_profile(user["id"]) or {}
+            if not prof.get("farmer_name") and user.get("farmer_name"):
+                prof["farmer_name"] = user["farmer_name"]
+            session_memory.farmer_profile = prof
 
     provider = GeminiLiveProvider(_knowledge_base, session_memory=session_memory)
     if not provider.is_configured():

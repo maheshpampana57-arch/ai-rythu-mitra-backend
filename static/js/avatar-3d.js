@@ -490,26 +490,27 @@ export class RythuAvatar3D {
         }
 
         const nodWave = this.currentState === 'speaking' && targetHead.nodFreq > 0
-            ? Math.sin(elapsed * targetHead.nodFreq * 2.0) * 0.018
+            ? Math.sin(elapsed * targetHead.nodFreq * 2.1) * 0.032
             : listenNod;
-        const talkHead = speechEnergy > 0.04 ? Math.sin(elapsed * 3.8) * 0.024 * speechEnergy : 0;
-        const breath = Math.sin(elapsed * 1.45) * 0.012;
-        const torsoSway = Math.sin(elapsed * 0.65) * 0.014;
-        const torsoTurn = Math.sin(elapsed * 0.45) * 0.018;
+        const talkHead = speechEnergy > 0.025 ? Math.sin(elapsed * 4.2) * 0.042 * Math.min(1, speechEnergy * 2.2) : 0;
+        const talkYaw = speechEnergy > 0.025 ? Math.sin(elapsed * 1.8) * 0.036 * Math.min(1, speechEnergy * 2.0) : 0;
+        const breath = Math.sin(elapsed * 1.35) * 0.022;
+        const torsoSway = Math.sin(elapsed * 0.62) * 0.024;
+        const torsoTurn = Math.sin(elapsed * 0.42) * 0.028;
 
-        const clampAngle = (v, lim = 0.12) => Math.max(-lim, Math.min(lim, v));
-        const headPitch = clampAngle(this.currentHead.pitch + nodWave + talkHead, 0.12);
-        const headYaw = clampAngle(Math.sin(elapsed * 0.65) * 0.025, 0.08);
-        const headTilt = clampAngle(this.currentHead.tilt + Math.cos(elapsed * 0.5) * 0.010, 0.10);
+        const clampAngle = (v, lim = 0.14) => Math.max(-lim, Math.min(lim, v));
+        const headPitch = clampAngle(this.currentHead.pitch + nodWave + talkHead, 0.14);
+        const headYaw = clampAngle(Math.sin(elapsed * 0.65) * 0.035 + talkYaw, 0.11);
+        const headTilt = clampAngle(this.currentHead.tilt + Math.cos(elapsed * 0.5) * 0.018, 0.12);
 
-        this._applyAdditiveBone('spine_01.x', clampAngle(breath * 0.4, 0.05), clampAngle(torsoTurn * 0.35, 0.05), clampAngle(torsoSway * 0.35, 0.05));
-        this._applyAdditiveBone('spine_02.x', clampAngle(breath * 0.7 + pose.spinePitch, 0.06), clampAngle(torsoTurn + pose.spineYaw, 0.06), clampAngle(pose.spineZ + torsoSway, 0.06));
-        this._applyAdditiveBone('spine_03.x', clampAngle(breath * 0.5, 0.05), clampAngle(torsoTurn * 0.3, 0.05), clampAngle(-torsoSway * 0.3, 0.05));
-        this._applyAdditiveBone('neck.x', clampAngle(breath * 0.3, 0.04), clampAngle(Math.sin(elapsed * 0.5) * 0.012, 0.04), 0);
+        this._applyAdditiveBone('spine_01.x', clampAngle(breath * 0.45, 0.06), clampAngle(torsoTurn * 0.4, 0.06), clampAngle(torsoSway * 0.4, 0.06));
+        this._applyAdditiveBone('spine_02.x', clampAngle(breath * 0.8 + pose.spinePitch, 0.08), clampAngle(torsoTurn + pose.spineYaw, 0.08), clampAngle(pose.spineZ + torsoSway, 0.08));
+        this._applyAdditiveBone('spine_03.x', clampAngle(breath * 0.6, 0.06), clampAngle(torsoTurn * 0.35, 0.06), clampAngle(-torsoSway * 0.35, 0.06));
+        this._applyAdditiveBone('neck.x', clampAngle(breath * 0.35, 0.05), clampAngle(Math.sin(elapsed * 0.5) * 0.022 + talkYaw * 0.4, 0.05), 0);
         this._applyAdditiveBone('head.x', headPitch, headYaw, headTilt);
 
-        this._applyAdditiveBone('shoulder.l', 0, 0, clampAngle(pose.shoulderL + breath * 0.4, 0.04));
-        this._applyAdditiveBone('shoulder.r', 0, 0, clampAngle(-pose.shoulderR - breath * 0.4, 0.04));
+        this._applyAdditiveBone('shoulder.l', 0, 0, clampAngle(pose.shoulderL + breath * 0.55, 0.05));
+        this._applyAdditiveBone('shoulder.r', 0, 0, clampAngle(-pose.shoulderR - breath * 0.55, 0.05));
     }
 
     _animate() {

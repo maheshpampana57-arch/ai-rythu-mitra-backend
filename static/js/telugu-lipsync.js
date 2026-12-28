@@ -6,18 +6,18 @@
 
 const VISEME_SHAPES = {
     SIL: { jawOpen: 0,    mouthFunnel: 0,    mouthPucker: 0,    mouthClose: 0,    mouthStretchLeft: 0,    mouthStretchRight: 0,    mouthRollLower: 0,    mouthPressLeft: 0,    mouthPressRight: 0,    mouthLowerDownLeft: 0,    mouthLowerDownRight: 0,    mouthUpperUpLeft: 0,    mouthUpperUpRight: 0 },
-    AA:  { jawOpen: 0.34, mouthFunnel: 0.05, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.08, mouthStretchRight: 0.08, mouthLowerDownLeft: 0.14, mouthLowerDownRight: 0.14, mouthUpperUpLeft: 0.06, mouthUpperUpRight: 0.06 },
-    E:   { jawOpen: 0.18, mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.20, mouthStretchRight: 0.20, mouthLowerDownLeft: 0.08, mouthLowerDownRight: 0.08, mouthUpperUpLeft: 0.05, mouthUpperUpRight: 0.05 },
-    I:   { jawOpen: 0.12, mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.22, mouthStretchRight: 0.22, mouthUpperUpLeft: 0.06, mouthUpperUpRight: 0.06 },
-    O:   { jawOpen: 0.24, mouthFunnel: 0.30, mouthPucker: 0.16, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
-    OO:  { jawOpen: 0.16, mouthFunnel: 0.32, mouthPucker: 0.26, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
-    U:   { jawOpen: 0.12, mouthFunnel: 0.24, mouthPucker: 0.28, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
-    MBP: { jawOpen: 0.0,  mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.14, mouthPressLeft: 0.20, mouthPressRight: 0.20, mouthRollLower: 0.08 },
-    FV:  { jawOpen: 0.08, mouthFunnel: 0.04, mouthPucker: 0.0,  mouthClose: 0.0,  mouthRollLower: 0.18, mouthUpperUpLeft: 0.10, mouthUpperUpRight: 0.10 },
-    L:   { jawOpen: 0.16, mouthFunnel: 0.02, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.08, mouthStretchRight: 0.08 },
-    TD:  { jawOpen: 0.13, mouthFunnel: 0.02, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.12, mouthStretchRight: 0.12 },
-    KG:  { jawOpen: 0.20, mouthFunnel: 0.04, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.06, mouthStretchRight: 0.06 },
-    S:   { jawOpen: 0.08, mouthFunnel: 0.08, mouthPucker: 0.04, mouthClose: 0.0,  mouthStretchLeft: 0.16, mouthStretchRight: 0.16, mouthLowerDownLeft: 0.06, mouthLowerDownRight: 0.06 },
+    AA:  { jawOpen: 0.50, mouthFunnel: 0.08, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.12, mouthStretchRight: 0.12, mouthLowerDownLeft: 0.22, mouthLowerDownRight: 0.22, mouthUpperUpLeft: 0.10, mouthUpperUpRight: 0.10 },
+    E:   { jawOpen: 0.28, mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.30, mouthStretchRight: 0.30, mouthLowerDownLeft: 0.12, mouthLowerDownRight: 0.12, mouthUpperUpLeft: 0.08, mouthUpperUpRight: 0.08 },
+    I:   { jawOpen: 0.18, mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.32, mouthStretchRight: 0.32, mouthUpperUpLeft: 0.09, mouthUpperUpRight: 0.09 },
+    O:   { jawOpen: 0.36, mouthFunnel: 0.42, mouthPucker: 0.24, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
+    OO:  { jawOpen: 0.24, mouthFunnel: 0.44, mouthPucker: 0.36, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
+    U:   { jawOpen: 0.18, mouthFunnel: 0.34, mouthPucker: 0.38, mouthClose: 0.0,  mouthStretchLeft: 0.0,  mouthStretchRight: 0.0 },
+    MBP: { jawOpen: 0.0,  mouthFunnel: 0.0,  mouthPucker: 0.0,  mouthClose: 0.22, mouthPressLeft: 0.30, mouthPressRight: 0.30, mouthRollLower: 0.12 },
+    FV:  { jawOpen: 0.12, mouthFunnel: 0.05, mouthPucker: 0.0,  mouthClose: 0.0,  mouthRollLower: 0.26, mouthUpperUpLeft: 0.14, mouthUpperUpRight: 0.14 },
+    L:   { jawOpen: 0.24, mouthFunnel: 0.04, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.12, mouthStretchRight: 0.12 },
+    TD:  { jawOpen: 0.20, mouthFunnel: 0.04, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.18, mouthStretchRight: 0.18 },
+    KG:  { jawOpen: 0.30, mouthFunnel: 0.06, mouthPucker: 0.0,  mouthClose: 0.0,  mouthStretchLeft: 0.10, mouthStretchRight: 0.10 },
+    S:   { jawOpen: 0.12, mouthFunnel: 0.10, mouthPucker: 0.05, mouthClose: 0.0,  mouthStretchLeft: 0.24, mouthStretchRight: 0.24, mouthLowerDownLeft: 0.09, mouthLowerDownRight: 0.09 },
 };
 
 const TELUGU_CHAR_VISEME = {
@@ -109,7 +109,7 @@ export class TeluguLipSyncEngine {
         const rms = bands.rms !== undefined ? bands.rms : Math.max(bands.low, bands.mid, bands.high);
         this.smoothedRms += (rms - this.smoothedRms) * Math.min(1, dt * 28);
 
-        const isSilent = !isSpeakingState || this.smoothedRms < 0.018;
+        const isSilent = !isSpeakingState || this.smoothedRms < 0.012;
 
         if (isSilent) {
             this.currentViseme = 'SIL';
@@ -117,9 +117,9 @@ export class TeluguLipSyncEngine {
             this.prevRms = this.smoothedRms;
         } else {
             this.visemeTimer += dt;
-            const syllablePeak = (this.smoothedRms - this.prevRms > 0.045) && this.visemeTimer > 0.055;
-            const syllableDip = (this.smoothedRms < 0.06 && this.prevRms >= 0.06) && this.visemeTimer > 0.05;
-            const maxHold = this.visemeTimer > 0.11;
+            const syllablePeak = (this.smoothedRms - this.prevRms > 0.032) && this.visemeTimer > 0.045;
+            const syllableDip = (this.smoothedRms < 0.05 && this.prevRms >= 0.05) && this.visemeTimer > 0.045;
+            const maxHold = this.visemeTimer > 0.095;
 
             if (syllablePeak || syllableDip || maxHold || this.currentViseme === 'SIL') {
                 this.visemeTimer = 0;
@@ -137,8 +137,8 @@ export class TeluguLipSyncEngine {
         const nextShape = nextViseme ? (VISEME_SHAPES[nextViseme] || targetShape) : targetShape;
 
         // Scale mouth openness proportionally to live speech energy with coarticulation lookahead
-        const energyGain = isSilent ? 0 : Math.min(1.15, 0.32 + this.smoothedRms * 1.45);
-        const blendRate = Math.min(1, dt * (isSilent ? 20 : 28));
+        const energyGain = isSilent ? 0 : Math.min(1.35, 0.45 + Math.pow(this.smoothedRms, 0.72) * 1.65);
+        const blendRate = Math.min(1, dt * (isSilent ? 18 : 30));
 
         for (const key of Object.keys(VISEME_SHAPES.SIL)) {
             const coarticulated = (targetShape[key] || 0) * 0.72 + (nextShape[key] || 0) * 0.28;
