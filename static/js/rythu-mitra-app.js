@@ -101,6 +101,8 @@ class RythuMitraApp {
 
         this._starterFarmingType = '';
         this._starterSelectedCrops = [];
+        this._lastInputTranscript = { text: '', at: 0 };
+        this._lastOutputTranscript = { text: '', at: 0 };
 
         this._onbTranscriptBuffer = '';
         this._onbSettleTimer = null;
@@ -202,6 +204,30 @@ class RythuMitraApp {
                 }
             }
         });
+        document.addEventListener('visibilitychange', async () => {
+            if (!document.hidden && this.user) {
+                await this.audio?.recoverAudio?.();
+                if (this.isOnline && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+                    this._connectGeminiLive();
+                }
+            }
+        });
+    }
+
+    getDiagnostics() {
+        const wsStates = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
+        return {
+            appState: this.appState,
+            isOnline: this.isOnline,
+            wsState: this.ws ? (wsStates[this.ws.readyState] || 'UNKNOWN') : 'NONE',
+            wsReady: this.wsReady,
+            reconnectAttempts: this.reconnectAttempts,
+            hasPingTimer: Boolean(this._wsPingTimer),
+            lastInputTranscript: this._lastInputTranscript?.text || '',
+            lastOutputTranscript: this._lastOutputTranscript?.text || '',
+            audio: this.audio ? this.audio.getMetrics() : null,
+            avatar: this.avatar ? this.avatar.getDiagnostics() : null,
+        };
     }
 
     async _verifyConnectivity() {
@@ -605,15 +631,21 @@ class RythuMitraApp {
         }
 
         if (msg.type === 'input_transcript' && msg.text) {
-            this.avatar?.setFarmerContext(msg.text);
+            const cleanIn = msg.text.trim();
+            const nowMs = Date.now();
+            if (cleanIn === this._lastInputTranscript.text && nowMs - this._lastInputTranscript.at < 1500) {
+                return;
+            }
+            this._lastInputTranscript = { text: cleanIn, at: nowMs };
+            this.avatar?.setFarmerContext(cleanIn);
             if (this.isOnboardingActive) {
-                this._onbTranscriptBuffer = `${this._onbTranscriptBuffer} ${msg.text}`.trim();
+                this._onbTranscriptBuffer = `${this._onbTranscriptBuffer} ${cleanIn}`.trim();
                 const inp = this.$('onbTextInput');
                 if (inp) inp.value = this._onbTranscriptBuffer;
                 this._scheduleOnboardingAnswerCommit(1200);
             } else {
-                this._appendTranscript('user', msg.text);
-                if (this._looksLikeCropProblem(msg.text)) {
+                this._appendTranscript('user', cleanIn);
+                if (this._looksLikeCropProblem(cleanIn)) {
                     this._triggerAutoCameraFlow();
                 }
             }
@@ -621,13 +653,19 @@ class RythuMitraApp {
         }
 
         if (msg.type === 'output_transcript' && msg.text) {
+            const cleanOut = msg.text.trim();
+            const nowMs = Date.now();
+            if (cleanOut === this._lastOutputTranscript.text && nowMs - this._lastOutputTranscript.at < 1500) {
+                return;
+            }
+            this._lastOutputTranscript = { text: cleanOut, at: nowMs };
             if (!this.isOnboardingActive) {
-                this._appendTranscript('assistant', msg.text);
+                this._appendTranscript('assistant', cleanOut);
             }
             try {
-                this.avatar?.applyConversationalTurn(msg.text, STATE_TO_AVATAR[this.appState] || 'speaking');
+                this.avatar?.applyConversationalTurn(cleanOut, STATE_TO_AVATAR[this.appState] || 'speaking');
             } catch {
-                this.avatar?.feedSpeechText(msg.text);
+                this.avatar?.feedSpeechText(cleanOut);
             }
             return;
         }

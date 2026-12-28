@@ -102,6 +102,15 @@ export class RythuAvatar3D {
     }
 
     init() {
+        if (this.renderer) {
+            if (this.rafId) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+            }
+            try { this.renderer.dispose(); } catch {}
+            this.renderer = null;
+        }
+        this._disposed = false;
         const width = this.container.clientWidth || window.innerWidth;
         const height = this.container.clientHeight || window.innerHeight;
 
@@ -231,6 +240,19 @@ export class RythuAvatar3D {
                     }
                     if (obj.isMesh) {
                         obj.frustumCulled = false;
+                        // Prevent mobile 16-bit depth-buffer z-fighting on overlapping eye occlusion / eyelash / tearline meshes
+                        const mName = (obj.name || '').toLowerCase();
+                        if (mName.includes('occlusion') || mName.includes('tearline') || mName.includes('eyelash')) {
+                            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                            mats.forEach((mat) => {
+                                if (!mat) return;
+                                mat.depthWrite = false;
+                                mat.polygonOffset = true;
+                                mat.polygonOffsetFactor = -2;
+                                mat.polygonOffsetUnits = -2;
+                                mat.needsUpdate = true;
+                            });
+                        }
                         if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
                             this.morphMeshes.push(obj);
                         }
@@ -405,9 +427,11 @@ export class RythuAvatar3D {
         for (const key of FACIAL_KEYS) {
             const targetVal = targetFacial[key] || 0;
             this.currentFacial[key] += (targetVal - this.currentFacial[key]) * exprBlend;
-            // Dampen smile slightly during wide open vowels so mouth shapes stay clean
-            const smileDamp = (key.startsWith('mouthSmile') && lipWeights.jawOpen > 0.22) ? 0.50 : 1.0;
-            this._setMorph(key, this.currentFacial[key] * smileDamp);
+            // Dampen smile/frown slightly during wide open vowels so mouth shapes stay clean
+            const damp = ((key.startsWith('mouthSmile') || key.startsWith('mouthFrown')) && lipWeights.jawOpen > 0.16)
+                ? 0.45
+                : 1.0;
+            this._setMorph(key, this.currentFacial[key] * damp);
         }
 
         // 3. Natural Eye Blinking (rate modulated by emotion)
@@ -566,6 +590,8 @@ export class RythuAvatar3D {
             boundBoneCount: Object.keys(this.bones).length,
             boundBones: Object.keys(this.bones),
             currentViseme: this.lipSync.currentViseme,
+            rendererActive: Boolean(this.renderer && !this._disposed),
+            rafRunning: Boolean(this.rafId && !this._paused && !this._disposed),
         };
     }
 
