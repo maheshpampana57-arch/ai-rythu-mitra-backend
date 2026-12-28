@@ -54,7 +54,7 @@ export class VoiceAudioEngine {
 
         this.isMuted = false;
         this.isCapturing = false;
-        this.suppressMicWhileSpeaking = true;
+        this.suppressMicWhileSpeaking = false; // Allow real-time Gemini Live barge-in when user speaks
         this.workletAvailable = false;
         this.lastError = '';
         this.lastAudioResponseAt = null;
@@ -62,8 +62,8 @@ export class VoiceAudioEngine {
 
         // VAD & echo-safe barge-in parameters
         this.speechThreshold = 0.020;
-        this.bargeInThreshold = 0.080;
-        this.bargeInConsecutiveRequired = 4; // ~160ms sustained speech to prevent echo cutoffs
+        this.bargeInThreshold = 0.055;
+        this.bargeInConsecutiveRequired = 3; // ~120ms sustained speech triggers instant barge-in
         this._bargeInFrames = 0;
         this.hangoverMs = 950;
         this.isSpeakingUser = false;

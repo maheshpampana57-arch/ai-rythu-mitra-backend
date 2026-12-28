@@ -340,8 +340,7 @@ class RythuMitraApp {
                         this.ws &&
                         this.ws.readyState === WebSocket.OPEN &&
                         this.wsReady &&
-                        !this.isMuted &&
-                        (this.appState === STATES.LISTENING || this.appState === STATES.PROCESSING)
+                        !this.isMuted
                     ) {
                         this.ws.send(pcmBuf);
                     }
@@ -389,6 +388,7 @@ class RythuMitraApp {
                     }
                 },
                 onBargeIn: () => {
+                    this.avatar?.lipSync?.reset?.();
                     this._setState(STATES.LISTENING);
                 },
             });

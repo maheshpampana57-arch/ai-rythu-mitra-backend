@@ -115,12 +115,13 @@ export class RythuAvatar3D {
         const height = this.container.clientHeight || window.innerHeight;
 
         this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(30, width / height, 0.25, 30);
+        this.camera = new THREE.PerspectiveCamera(30, width / height, 0.35, 15);
         this.camera.position.copy(this._baseCamPos);
 
         this.renderer = new THREE.WebGLRenderer({
             antialias: true,
             alpha: true,
+            precision: 'highp',
             powerPreference: 'high-performance',
         });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -243,19 +244,28 @@ export class RythuAvatar3D {
                     }
                     if (obj.isMesh) {
                         obj.frustumCulled = false;
-                        // Prevent mobile 16-bit depth-buffer z-fighting on overlapping eye occlusion / eyelash / tearline meshes
+                        // Prevent mobile depth-buffer z-fighting on overlapping transparent face/eye/brow meshes
                         const mName = (obj.name || '').toLowerCase();
-                        if (mName.includes('occlusion') || mName.includes('tearline') || mName.includes('eyelash')) {
-                            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-                            mats.forEach((mat) => {
-                                if (!mat) return;
+                        const isFaceOverlay = (
+                            mName.includes('occlusion') ||
+                            mName.includes('tearline') ||
+                            mName.includes('eyelash') ||
+                            mName.includes('angled') ||
+                            mName.includes('eyebrow')
+                        );
+                        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                        mats.forEach((mat) => {
+                            if (!mat) return;
+                            const matName = (mat.name || '').toLowerCase();
+                            if (isFaceOverlay || matName.includes('cornea') || matName.includes('occlusion') || matName.includes('eyelash') || matName.includes('angled')) {
                                 mat.depthWrite = false;
                                 mat.polygonOffset = true;
-                                mat.polygonOffsetFactor = -2;
-                                mat.polygonOffsetUnits = -2;
+                                mat.polygonOffsetFactor = -3;
+                                mat.polygonOffsetUnits = -3;
                                 mat.needsUpdate = true;
-                            });
-                        }
+                                obj.renderOrder = matName.includes('cornea') ? 1 : 2;
+                            }
+                        });
                         if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
                             this.morphMeshes.push(obj);
                         }
