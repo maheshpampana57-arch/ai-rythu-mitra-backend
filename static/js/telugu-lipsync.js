@@ -138,7 +138,7 @@ export class TeluguLipSyncEngine {
 
         // Scale mouth openness proportionally to live speech energy with coarticulation lookahead
         const energyGain = isSilent ? 0 : Math.min(1.35, 0.45 + Math.pow(this.smoothedRms, 0.72) * 1.65);
-        const blendRate = Math.min(1, dt * (isSilent ? 18 : 30));
+        const blendRate = Math.min(1, dt * (isSilent ? 14 : 20));
 
         for (const key of Object.keys(VISEME_SHAPES.SIL)) {
             const coarticulated = (targetShape[key] || 0) * 0.72 + (nextShape[key] || 0) * 0.28;

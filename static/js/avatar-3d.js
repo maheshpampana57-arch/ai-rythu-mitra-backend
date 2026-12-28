@@ -92,6 +92,8 @@ export class RythuAvatar3D {
         this._baseLookAt = new THREE.Vector3(0, 1.54, 0);
         this._zoomFactor = 1.0;
         this._headVel = { pitch: 0, yaw: 0, tilt: 0 };
+        this._smoothSpeechEnergy = 0;
+        this._smoothHeadPose = { pitch: 0, yaw: 0, tilt: 0 };
         this._lastGestureTriggerAt = 0;
         this._nextListenNodAt = 3.5;
         this._listenNodTimer = 0;
@@ -500,7 +502,10 @@ export class RythuAvatar3D {
     }
 
     _updateProceduralBody(dt, elapsed) {
-        const speechEnergy = this.audioBands.rms || Math.max(this.audioBands.low, this.audioBands.mid);
+        const rawEnergy = this.audioBands.rms || Math.max(this.audioBands.low, this.audioBands.mid);
+        // Heavily damp speech energy (~280ms time constant) so syllable RMS jitter never shakes head/neck bones
+        this._smoothSpeechEnergy += (rawEnergy - this._smoothSpeechEnergy) * Math.min(1, dt * 3.5);
+        const speechEnergy = this._smoothSpeechEnergy;
         const pose = this.gestureEngine.update(dt, elapsed, speechEnergy);
 
         // Smooth head behaviour from EmotionEngine
@@ -527,24 +532,30 @@ export class RythuAvatar3D {
         }
 
         const nodWave = this.currentState === 'speaking' && targetHead.nodFreq > 0
-            ? Math.sin(elapsed * targetHead.nodFreq * 2.1) * 0.032
+            ? Math.sin(elapsed * targetHead.nodFreq * 1.4) * 0.020
             : listenNod;
-        const talkHead = speechEnergy > 0.025 ? Math.sin(elapsed * 4.2) * 0.042 * Math.min(1, speechEnergy * 2.2) : 0;
-        const talkYaw = speechEnergy > 0.025 ? Math.sin(elapsed * 1.8) * 0.036 * Math.min(1, speechEnergy * 2.0) : 0;
-        const breath = Math.sin(elapsed * 1.35) * 0.022;
-        const torsoSway = Math.sin(elapsed * 0.62) * 0.024;
-        const torsoTurn = Math.sin(elapsed * 0.42) * 0.028;
+        const talkWeight = Math.min(1, speechEnergy * 1.8);
+        const talkHead = Math.sin(elapsed * 1.9) * 0.018 * talkWeight;
+        const talkYaw = Math.sin(elapsed * 1.1) * 0.016 * talkWeight;
+        const breath = Math.sin(elapsed * 1.35) * 0.020;
+        const torsoSway = Math.sin(elapsed * 0.62) * 0.020;
+        const torsoTurn = Math.sin(elapsed * 0.42) * 0.022;
 
         const clampAngle = (v, lim = 0.14) => Math.max(-lim, Math.min(lim, v));
-        const headPitch = clampAngle(this.currentHead.pitch + nodWave + talkHead, 0.14);
-        const headYaw = clampAngle(Math.sin(elapsed * 0.65) * 0.035 + talkYaw, 0.11);
-        const headTilt = clampAngle(this.currentHead.tilt + Math.cos(elapsed * 0.5) * 0.018, 0.12);
+        const targetPitch = clampAngle(this.currentHead.pitch + nodWave + talkHead, 0.12);
+        const targetYaw = clampAngle(Math.sin(elapsed * 0.65) * 0.028 + talkYaw, 0.09);
+        const targetTilt = clampAngle(this.currentHead.tilt + Math.cos(elapsed * 0.5) * 0.014, 0.10);
+
+        const poseSmooth = Math.min(1, dt * 6.0);
+        this._smoothHeadPose.pitch += (targetPitch - this._smoothHeadPose.pitch) * poseSmooth;
+        this._smoothHeadPose.yaw += (targetYaw - this._smoothHeadPose.yaw) * poseSmooth;
+        this._smoothHeadPose.tilt += (targetTilt - this._smoothHeadPose.tilt) * poseSmooth;
 
         this._applyAdditiveBone('spine_01.x', clampAngle(breath * 0.45, 0.06), clampAngle(torsoTurn * 0.4, 0.06), clampAngle(torsoSway * 0.4, 0.06));
         this._applyAdditiveBone('spine_02.x', clampAngle(breath * 0.8 + pose.spinePitch, 0.08), clampAngle(torsoTurn + pose.spineYaw, 0.08), clampAngle(pose.spineZ + torsoSway, 0.08));
         this._applyAdditiveBone('spine_03.x', clampAngle(breath * 0.6, 0.06), clampAngle(torsoTurn * 0.35, 0.06), clampAngle(-torsoSway * 0.35, 0.06));
-        this._applyAdditiveBone('neck.x', clampAngle(breath * 0.35, 0.05), clampAngle(Math.sin(elapsed * 0.5) * 0.022 + talkYaw * 0.4, 0.05), 0);
-        this._applyAdditiveBone('head.x', headPitch, headYaw, headTilt);
+        this._applyAdditiveBone('neck.x', clampAngle(breath * 0.35, 0.05), clampAngle(Math.sin(elapsed * 0.5) * 0.018 + talkYaw * 0.35, 0.04), 0);
+        this._applyAdditiveBone('head.x', this._smoothHeadPose.pitch, this._smoothHeadPose.yaw, this._smoothHeadPose.tilt);
 
         this._applyAdditiveBone('shoulder.l', 0, 0, clampAngle(pose.shoulderL + breath * 0.55, 0.05));
         this._applyAdditiveBone('shoulder.r', 0, 0, clampAngle(-pose.shoulderR - breath * 0.55, 0.05));
