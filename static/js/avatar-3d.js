@@ -208,8 +208,10 @@ export class RythuAvatar3D {
     }
 
     _loadModel() {
+        const loadStartMs = performance.now();
         const dracoLoader = new DRACOLoader();
         dracoLoader.setDecoderPath('/static/vendor/three/draco/');
+        dracoLoader.preload();
 
         const loader = new GLTFLoader();
         loader.setDRACOLoader(dracoLoader);
@@ -217,6 +219,7 @@ export class RythuAvatar3D {
             this.modelUrl,
             (gltf) => {
                 if (this._disposed) return;
+                this.loadDurationMs = Math.round(performance.now() - loadStartMs);
 
                 this.modelRoot = gltf.scene;
                 this.scene.add(this.modelRoot);
@@ -592,6 +595,7 @@ export class RythuAvatar3D {
             currentViseme: this.lipSync.currentViseme,
             rendererActive: Boolean(this.renderer && !this._disposed),
             rafRunning: Boolean(this.rafId && !this._paused && !this._disposed),
+            loadDurationMs: this.loadDurationMs || null,
         };
     }
 

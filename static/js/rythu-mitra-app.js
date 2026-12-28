@@ -206,7 +206,7 @@ class RythuMitraApp {
         });
         document.addEventListener('visibilitychange', async () => {
             if (!document.hidden && this.user) {
-                await this.audio?.recoverAudio?.();
+                await this.audio?.unlockAudio?.().catch(() => {});
                 if (this.isOnline && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
                     this._connectGeminiLive();
                 }
@@ -341,7 +341,7 @@ class RythuMitraApp {
                         this.ws.readyState === WebSocket.OPEN &&
                         this.wsReady &&
                         !this.isMuted &&
-                        this.appState === STATES.LISTENING
+                        (this.appState === STATES.LISTENING || this.appState === STATES.PROCESSING)
                     ) {
                         this.ws.send(pcmBuf);
                     }

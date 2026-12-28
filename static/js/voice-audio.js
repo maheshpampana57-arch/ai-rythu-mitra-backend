@@ -145,16 +145,7 @@ export class VoiceAudioEngine {
     }
 
     async requestMicAndStart() {
-        const existingTrack = this.micStream?.getAudioTracks?.()[0];
-        if (this.isCapturing && existingTrack && existingTrack.readyState === 'live') {
-            if (this.captureCtx?.state === 'suspended') {
-                await this.captureCtx.resume().catch(() => {});
-            }
-            return true;
-        }
-        if (this.isCapturing) {
-            this.stop();
-        }
+        if (this.isCapturing) return true;
         this.lastError = '';
 
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -179,14 +170,6 @@ export class VoiceAudioEngine {
                 throw err;
             }
         }
-
-        this.micStream.getAudioTracks().forEach((track) => {
-            track.onended = () => {
-                this.lastError = 'Microphone track ended by OS';
-                this.isCapturing = false;
-                this.isSpeakingUser = false;
-            };
-        });
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         try {
@@ -249,18 +232,9 @@ export class VoiceAudioEngine {
     }
 
     _ensurePlayContext() {
-        if (this.playCtx && this.playCtx.state === 'closed') {
-            this.playCtx = null;
-            this.analyser = null;
-        }
         if (!this.playCtx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             this.playCtx = new AudioCtx({ sampleRate: 24000 });
-            this.playCtx.onstatechange = () => {
-                if (this.playCtx && this.playCtx.state === 'suspended' && this.isAssistantPlaying) {
-                    this.playCtx.resume().catch(() => {});
-                }
-            };
             this.analyser = this.playCtx.createAnalyser();
             this.analyser.fftSize = 256;
             this.analyser.connect(this.playCtx.destination);
@@ -268,15 +242,6 @@ export class VoiceAudioEngine {
         if (this.playCtx.state === 'suspended') {
             this.playCtx.resume().catch(() => {});
         }
-    }
-
-    async recoverAudio() {
-        await this.unlockAudio().catch(() => {});
-        const track = this.micStream?.getAudioTracks?.()[0];
-        if (!this.isCapturing || !track || track.readyState !== 'live') {
-            return await this.requestMicAndStart().catch(() => false);
-        }
-        return true;
     }
 
     _handleFloatSamples(floatSamples, inputSampleRate) {
@@ -532,6 +497,13 @@ export class VoiceAudioEngine {
             this.nextPlayTime = now + this.recoveryJitterSec;
         }
 
+        source.start(this.nextPlayTime);
+        this.nextPlayTime += audioBuffer.duration;
+        this.activeSources.add(source);
+        this.isAssistantPlaying = true;
+        this.lastAssistantAudioAt = performance.now();
+        this.metrics.chunksPlayed += 1;
+
         source.onended = () => {
             this.activeSources.delete(source);
             this.lastAssistantAudioAt = performance.now();
@@ -543,20 +515,6 @@ export class VoiceAudioEngine {
                 this.onPlaybackEnded();
             }
         };
-        try {
-            source.start(this.nextPlayTime);
-            this.nextPlayTime += audioBuffer.duration;
-            this.activeSources.add(source);
-            this.isAssistantPlaying = true;
-            this.lastAssistantAudioAt = performance.now();
-            this.metrics.chunksPlayed += 1;
-        } catch (err) {
-            this.lastError = `Audio playback start error: ${err?.message || err}`;
-            if (this.activeSources.size === 0) {
-                this.isAssistantPlaying = false;
-                this.nextPlayTime = 0;
-            }
-        }
     }
 
     clearPlaybackQueue(advanceTurn = true) {
