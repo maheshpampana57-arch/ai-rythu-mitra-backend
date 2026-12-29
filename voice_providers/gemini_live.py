@@ -182,6 +182,22 @@ class GeminiLiveProvider(BaseVoiceProvider):
                             },
                         ),
                     ),
+                    types_mod.FunctionDeclaration(
+                        name="get_organic_and_chemical_guidance",
+                        description=(
+                            "Look up verified traditional Indian organic preparation steps (Panchagavya, Jeevamrutham, Beejamrutham, Neemastra, etc.) "
+                            "and CIBRC/ICAR verified crop-specific chemical recommendations for a confirmed crop and pest/disease. "
+                            "Always use this instead of inventing dosages or recipes."
+                        ),
+                        parameters=types_mod.Schema(
+                            type=types_mod.Type.OBJECT,
+                            properties={
+                                "crop": types_mod.Schema(type=types_mod.Type.STRING, description="Crop name, e.g. Paddy, Banana, Chilli, Cotton, Tomato, Maize, Groundnut, Brinjal."),
+                                "problem": types_mod.Schema(type=types_mod.Type.STRING, description="Confirmed disease or pest name, e.g. Sigatoka, Stem borer, Thrips, Fall armyworm."),
+                            },
+                            required=["crop", "problem"],
+                        ),
+                    ),
                 ]
             )
         ]
@@ -364,6 +380,20 @@ class GeminiLiveProvider(BaseVoiceProvider):
                                 fc.id,
                                 fc.name,
                                 {"count": len(items), "history": items},
+                            )
+                        elif fc.name == "get_organic_and_chemical_guidance":
+                            from crop_diagnosis import (
+                                recommend_disease_specific_organic,
+                                recommend_verified_chemicals,
+                            )
+                            crop_arg = args.get("crop", "")
+                            prob_arg = args.get("problem", "")
+                            org = recommend_disease_specific_organic(crop_arg, prob_arg)
+                            chem = recommend_verified_chemicals(crop_arg, prob_arg)
+                            await self.send_tool_response(
+                                fc.id,
+                                fc.name,
+                                {"organic": org, "chemical": chem},
                             )
                         else:
                             if args.get("crop_hint"):

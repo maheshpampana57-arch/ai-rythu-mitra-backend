@@ -397,6 +397,7 @@
                             <button class="subtab-btn active" data-subtab="symptoms" type="button">లక్షణాలు</button>
                             <button class="subtab-btn" data-subtab="organic" type="button">సేంద్రియ చికిత్స</button>
                             <button class="subtab-btn" data-subtab="chemical" type="button">రసాయనిక చికిత్స</button>
+                            <button class="subtab-btn" data-subtab="compare" type="button">పోలిక (IPM)</button>
                             <button class="subtab-btn" data-subtab="prevention" type="button">నివారణ & నీరు</button>
                         </div>
                         <div id="resSubtabContent" class="subtab-body"></div>
@@ -419,6 +420,37 @@
                     <div class="section-card">
                         <h2 class="card-title">🚜 నా పొలం వివరాలు</h2>
                         <div id="farmSummaryGrid" class="farm-grid"></div>
+                    </div>
+
+                    <div class="section-card">
+                        <h2 class="card-title">🌿 పంట ఆధారిత సేంద్రియ & రసాయనిక సలహా</h2>
+                        <div class="grid-2" style="margin-bottom:8px;">
+                            <select id="advCropSelect">
+                                <option value="Paddy">వరి (Paddy)</option>
+                                <option value="Banana">అరటి (Banana)</option>
+                                <option value="Chilli">మిరప (Chilli)</option>
+                                <option value="Cotton">పత్తి (Cotton)</option>
+                                <option value="Groundnut">వేరుశనగ (Groundnut)</option>
+                                <option value="Maize">మొక్కజొన్న (Maize)</option>
+                                <option value="Tomato">టమాటా (Tomato)</option>
+                                <option value="Brinjal">వంకాయ (Brinjal)</option>
+                            </select>
+                            <input id="advProblemInput" type="text" placeholder="సమస్య (ఉదా: Stem borer, Sigatoka, Thrips)">
+                        </div>
+                        <div class="inline-form">
+                            <input id="advHarvestDaysInput" type="number" min="0" placeholder="కోతకు రోజులు (ఐచ్ఛికం)">
+                            <button id="advLookupBtn" class="btn-emerald-sm" type="button">సలహా చూడు</button>
+                        </div>
+                        <div id="advResultsBox" class="adv-results-box"></div>
+                    </div>
+
+                    <div class="section-card">
+                        <div class="card-header-flex">
+                            <h2 class="card-title">🏺 సంప్రదాయ సేంద్రియ విధానాలు (18)</h2>
+                            <button id="loadOrganicLibBtn" class="chip-btn dark" type="button">లోడ్ చేయి</button>
+                        </div>
+                        <div id="organicMethodsGrid" class="organic-chip-grid"></div>
+                        <div id="organicMethodDetail" class="organic-detail-box hidden"></div>
                     </div>
 
                     <div class="section-card">

@@ -185,6 +185,178 @@ class DatabaseBackend:
                 updated_at TEXT NOT NULL
             )
             """,
+            """
+            CREATE TABLE IF NOT EXISTS organic_methods (
+                id TEXT PRIMARY KEY,
+                name_en TEXT NOT NULL,
+                name_te TEXT NOT NULL,
+                category TEXT NOT NULL,
+                evidence_level TEXT NOT NULL,
+                source TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS organic_ingredients (
+                id SERIAL PRIMARY KEY,
+                method_id TEXT NOT NULL,
+                ingredient_name TEXT NOT NULL,
+                ingredient_name_te TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                alternatives TEXT
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS organic_ingredients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method_id TEXT NOT NULL,
+                ingredient_name TEXT NOT NULL,
+                ingredient_name_te TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                alternatives TEXT
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS preparation_steps (
+                id SERIAL PRIMARY KEY,
+                method_id TEXT NOT NULL,
+                step_order INTEGER NOT NULL,
+                step_te TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS preparation_steps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method_id TEXT NOT NULL,
+                step_order INTEGER NOT NULL,
+                step_te TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS organic_crop_suitability (
+                id SERIAL PRIMARY KEY,
+                method_id TEXT NOT NULL,
+                crop_name TEXT NOT NULL,
+                suitable_stages TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS organic_crop_suitability (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method_id TEXT NOT NULL,
+                crop_name TEXT NOT NULL,
+                suitable_stages TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS organic_video_references (
+                id SERIAL PRIMARY KEY,
+                method_id TEXT NOT NULL,
+                video_query TEXT NOT NULL,
+                verified_url TEXT,
+                title TEXT
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS organic_video_references (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method_id TEXT NOT NULL,
+                video_query TEXT NOT NULL,
+                verified_url TEXT,
+                title TEXT
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS pesticide_products (
+                id TEXT PRIMARY KEY,
+                brand_name TEXT NOT NULL,
+                manufacturer TEXT NOT NULL,
+                active_ingredient TEXT NOT NULL,
+                formulation TEXT NOT NULL,
+                registration_valid INTEGER NOT NULL DEFAULT 1,
+                source TEXT NOT NULL,
+                last_verified_date TEXT NOT NULL,
+                label_url TEXT
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS pesticide_label_claims (
+                id SERIAL PRIMARY KEY,
+                product_id TEXT NOT NULL,
+                approved_dosage TEXT NOT NULL,
+                water_quantity TEXT NOT NULL,
+                application_method TEXT NOT NULL,
+                growth_stage TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS pesticide_label_claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id TEXT NOT NULL,
+                approved_dosage TEXT NOT NULL,
+                water_quantity TEXT NOT NULL,
+                application_method TEXT NOT NULL,
+                growth_stage TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS crop_pest_mappings (
+                id SERIAL PRIMARY KEY,
+                product_id TEXT NOT NULL,
+                crop_name TEXT NOT NULL,
+                pest_or_disease TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS crop_pest_mappings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id TEXT NOT NULL,
+                crop_name TEXT NOT NULL,
+                pest_or_disease TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS pesticide_safety (
+                product_id TEXT PRIMARY KEY,
+                phi_days INTEGER NOT NULL,
+                re_entry_interval TEXT NOT NULL,
+                ppe_safety TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS source_verification (
+                id SERIAL PRIMARY KEY,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                source_name TEXT NOT NULL,
+                verified_date TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS source_verification (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                source_name TEXT NOT NULL,
+                verified_date TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS recommendation_history (
+                id SERIAL PRIMARY KEY,
+                farmer_id TEXT NOT NULL,
+                crop TEXT NOT NULL,
+                disease_or_pest TEXT NOT NULL,
+                growth_stage TEXT,
+                organic_ids_json TEXT,
+                chemical_ids_json TEXT,
+                created_at TEXT NOT NULL
+            )
+            """ if self.is_postgres else """
+            CREATE TABLE IF NOT EXISTS recommendation_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                farmer_id TEXT NOT NULL,
+                crop TEXT NOT NULL,
+                disease_or_pest TEXT NOT NULL,
+                growth_stage TEXT,
+                organic_ids_json TEXT,
+                chemical_ids_json TEXT,
+                created_at TEXT NOT NULL
+            )
+            """,
         ]
 
         with self.connect() as conn:

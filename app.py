@@ -10,6 +10,7 @@ import os
 from typing import Any, Dict, Optional
 
 from dotenv import load_dotenv
+from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -22,8 +23,13 @@ from crop_diagnosis import (
     CropDiagnosisEngine,
     FarmerHistoryStore,
     ReferenceVideoService,
+    build_organic_vs_chemical_comparison,
     get_crop_lifecycle,
+    get_organic_method,
+    list_organic_methods,
     plan_next_crop,
+    recommend_disease_specific_organic,
+    recommend_verified_chemicals,
 )
 from voice_ws import init_voice_router, router as voice_router
 
@@ -281,6 +287,34 @@ async def predict(
         is_healthy=result.get("is_healthy", False),
     )
 
+    is_uncertain = bool(
+        result.get("uncertain")
+        or result.get("diagnosis_state") in ("uncertain", "non_leaf", "unsupported_crop")
+    )
+    org_recs = recommend_disease_specific_organic(
+        crop=result.get("crop", "Unknown"),
+        disease_or_pest=result.get("disease", "Unknown"),
+        growth_stage=(farmer_profile or {}).get("crop_stage", ""),
+        severity=result.get("severity", "Moderate"),
+        location=(farmer_profile or {}).get("district", ""),
+        symptoms=result.get("symptoms", ""),
+        uncertain=is_uncertain,
+    )
+    chem_recs = recommend_verified_chemicals(
+        crop=result.get("crop", "Unknown"),
+        disease_or_pest=result.get("disease", "Unknown"),
+        growth_stage=(farmer_profile or {}).get("crop_stage", ""),
+        severity=result.get("severity", "Moderate"),
+        state=(farmer_profile or {}).get("district", ""),
+        uncertain=is_uncertain,
+    )
+    approach_cmp = build_organic_vs_chemical_comparison(
+        result.get("crop", "Unknown"),
+        result.get("disease", "Unknown"),
+        org_recs,
+        chem_recs,
+    )
+
     return JSONResponse(
         content={
             "success": True,
@@ -294,7 +328,13 @@ async def predict(
             "prediction": {
                 **result,
                 "comparison": comparison,
+                "organic_recommendations": org_recs,
+                "chemical_recommendations": chem_recs,
+                "approach_comparison": approach_cmp,
             },
+            "organic_recommendations": org_recs,
+            "chemical_recommendations": chem_recs,
+            "approach_comparison": approach_cmp,
             "top_predictions": pipeline_out.get("top_predictions", []),
         }
     )
@@ -381,6 +421,110 @@ async def advisory_next_crop(payload: NextCropRequest):
         water_availability=payload.water_availability,
         season=payload.season,
     )
+
+
+# ──────────────────────────────────────────
+# Milestone 14: Traditional Organic & Verified Chemical Advisory
+# ──────────────────────────────────────────
+class AdvisoryRecommendRequest(BaseModel):
+    crop: str
+    disease_or_pest: str
+    growth_stage: str = ""
+    severity: str = "Moderate"
+    location: str = ""
+    harvest_proximity_days: Optional[int] = None
+    symptoms: str = ""
+    uncertain: bool = False
+
+
+@app.get("/api/organic/methods")
+async def api_list_organic_methods(
+    crop: Optional[str] = Query(None),
+    purpose: Optional[str] = Query(None),
+):
+    methods = list_organic_methods(crop=crop, purpose=purpose)
+    return {"count": len(methods), "methods": methods}
+
+
+@app.get("/api/organic/methods/{method_id}")
+async def api_get_organic_method(method_id: str, include_videos: bool = Query(True)):
+    method = get_organic_method(method_id)
+    if not method:
+        raise HTTPException(status_code=404, detail="Organic method not found.")
+    videos = []
+    if include_videos:
+        vres = await asyncio.to_thread(
+            video_service.get_videos_for_diagnosis,
+            crop=method["name_en"],
+            disease=method.get("video_query", "preparation telugu"),
+            online=True,
+            limit=2,
+        )
+        videos = vres.get("videos", [])
+    return {"method": method, "videos": videos}
+
+
+@app.post("/api/advisory/recommend")
+async def api_recommend_advisory(
+    payload: AdvisoryRecommendRequest,
+    authorization: Optional[str] = Header(None),
+):
+    token = _extract_bearer_token(authorization)
+    user = auth_store.validate_session(token) if token else None
+    profile = auth_store.get_profile(user["id"]) if user else {}
+    pref = (profile.get("treatment_preference") or "").lower()
+
+    org_recs = recommend_disease_specific_organic(
+        crop=payload.crop,
+        disease_or_pest=payload.disease_or_pest,
+        growth_stage=payload.growth_stage or profile.get("crop_stage", ""),
+        severity=payload.severity,
+        location=payload.location or profile.get("district", ""),
+        symptoms=payload.symptoms,
+        uncertain=payload.uncertain,
+    )
+    chem_recs = recommend_verified_chemicals(
+        crop=payload.crop,
+        disease_or_pest=payload.disease_or_pest,
+        growth_stage=payload.growth_stage or profile.get("crop_stage", ""),
+        severity=payload.severity,
+        state=payload.location or profile.get("district", ""),
+        harvest_proximity_days=payload.harvest_proximity_days,
+        uncertain=payload.uncertain,
+    )
+    cmp_data = build_organic_vs_chemical_comparison(
+        payload.crop, payload.disease_or_pest, org_recs, chem_recs
+    )
+
+    if user:
+        try:
+            auth_store.db.execute(
+                """
+                INSERT INTO recommendation_history
+                    (farmer_id, crop, disease_or_pest, growth_stage, organic_ids_json, chemical_ids_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user["id"],
+                    payload.crop,
+                    payload.disease_or_pest,
+                    payload.growth_stage or profile.get("crop_stage", ""),
+                    json.dumps([r.get("method_id") for r in org_recs.get("recommendations", [])]),
+                    json.dumps([p.get("id") for p in chem_recs.get("products", [])]),
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+        except Exception:
+            pass
+
+    return {
+        "crop": payload.crop,
+        "disease_or_pest": payload.disease_or_pest,
+        "farmer_preference": pref or "both",
+        "organic": org_recs,
+        "chemical": chem_recs,
+        "comparison": cmp_data,
+    }
 
 
 # ──────────────────────────────────────────

@@ -1376,8 +1376,10 @@ class RythuMitraApp {
             });
         });
 
-        // Farm & History
+        // Farm, Organic Library, Advisory & History
         this.$('loadLifecycleBtn')?.addEventListener('click', () => this._loadLifecycle());
+        this.$('loadOrganicLibBtn')?.addEventListener('click', () => this._loadOrganicLibrary());
+        this.$('advLookupBtn')?.addEventListener('click', () => this._lookupAdvisory());
         this.$('refreshHistoryBtn')?.addEventListener('click', () => this._loadHistory());
 
         // Profile & Server Connection
@@ -1680,11 +1682,184 @@ class RythuMitraApp {
         const tr = p.treatment || {};
         const box = this.$('resSubtabContent');
         if (!box) return;
-        if (key === 'symptoms') box.textContent = p.symptoms || 'లక్షణాలు అందుబాటులో లేవు.';
-        if (key === 'organic') box.textContent = tr.organic || 'సేంద్రియ సూచనలు లేవు.';
-        if (key === 'chemical') box.textContent = tr.chemical || 'రసాయనిక మందుల సూచన అవసరం లేదు / లేదు.';
-        if (key === 'prevention') {
+        if (key === 'symptoms') {
+            box.textContent = p.symptoms || 'లక్షణాలు అందుబాటులో లేవు.';
+        } else if (key === 'organic') {
+            const orgData = p.organic_recommendations;
+            if (orgData?.recommendations?.length) {
+                box.innerHTML = this._renderOrganicCardsHtml(orgData);
+            } else {
+                box.textContent = orgData?.message_te || tr.organic || 'సేంద్రియ సూచనలు లేవు.';
+            }
+        } else if (key === 'chemical') {
+            const chemData = p.chemical_recommendations;
+            if (chemData) {
+                box.innerHTML = this._renderChemicalCardsHtml(chemData);
+            } else {
+                box.textContent = tr.chemical || 'రసాయనిక మందుల సూచన అవసరం లేదు / లేదు.';
+            }
+        } else if (key === 'compare') {
+            const cmp = p.approach_comparison;
+            if (cmp?.rows?.length) {
+                box.innerHTML = this._renderComparisonHtml(cmp);
+            } else {
+                box.textContent = 'పోలిక వివరాలు అందుబాటులో లేవు.';
+            }
+        } else if (key === 'prevention') {
             box.textContent = [p.prevention, tr.irrigation].filter(Boolean).join('\n\n') || 'నివారణ సూచనలు అందుబాటులో లేవు.';
+        }
+    }
+
+    _renderOrganicCardsHtml(orgData) {
+        const recs = orgData?.recommendations || [];
+        if (!recs.length) {
+            return `<div class="adv-warn">${orgData?.message_te || 'సేంద్రియ సూచనలు అందుబాటులో లేవు.'}</div>`;
+        }
+        return `<p><strong>${orgData.message_te || ''}</strong></p>` + recs.map((r, i) => `
+            <div class="adv-card">
+                <span class="adv-badge">${i + 1}. ${r.evidence_level || 'Verified Practice'}</span>
+                <div><strong>${r.title_te || ''} (${r.title_en || ''})</strong></div>
+                <div><b>ఎందుకు:</b> ${r.why_relevant_te || ''}</div>
+                <div><b>మోతాదు & విధానం:</b> ${r.dosage_te || ''}</div>
+                <div><b>దశ:</b> ${r.stage_te || ''} • <b>వ్యవధి:</b> ${r.frequency_te || ''}</div>
+                <div><b>జాగ్రత్తలు:</b> ${r.precautions_te || ''}</div>
+                <div><small>📚 ఆధారం: ${r.reference || ''}</small></div>
+            </div>
+        `).join('');
+    }
+
+    _renderChemicalCardsHtml(chemData) {
+        const prods = chemData?.products || [];
+        const warn = `<div class="adv-warn">${chemData?.safety_warnings_te || ''}</div>`;
+        if (!prods.length) {
+            return `<div class="adv-warn">${chemData?.message_te || 'రిజిస్టర్డ్ మందు నిర్ధారించబడలేదు.'}</div>${warn}`;
+        }
+        const harvestBanner = chemData.harvest_warning_te ? `<div class="adv-warn">⏳ ${chemData.harvest_warning_te}</div>` : '';
+        const cards = prods.map((p, i) => `
+            <div class="adv-card chem">
+                <span class="adv-badge chem">Top ${i + 1} Verified CIBRC/ICAR</span>
+                <div><strong>${p.brand_name}</strong> (${p.manufacturer})</div>
+                <div><b>Active Ingredient:</b> ${p.active_ingredient} • <b>Formulation:</b> ${p.formulation}</div>
+                <div><b>లక్ష్య పంట / సమస్య:</b> ${p.target_crop} — ${p.target_pest_disease}</div>
+                <div><b>మోతాదు:</b> ${p.approved_dosage} • <b>నీరు:</b> ${p.water_quantity}</div>
+                <div><b>పద్ధతి & దశ:</b> ${p.application_method} (${p.growth_stage})</div>
+                <div><b>PHI (కోతకు ముందు విరామం):</b> ${p.phi_days} రోజులు • <b>Re-entry:</b> ${p.re_entry_interval}</div>
+                <div><b>PPE భద్రత:</b> ${p.ppe_safety}</div>
+                <div><small>🏛️ ${p.source} (Verified: ${p.last_verified_date})</small></div>
+            </div>
+        `).join('');
+        return `<p><strong>${chemData.message_te || ''}</strong></p>${harvestBanner}${cards}${warn}`;
+    }
+
+    _renderComparisonHtml(cmp) {
+        const rows = (cmp?.rows || []).map((r) => `
+            <tr>
+                <td><strong>${r.factor_te || r.factor}</strong></td>
+                <td>${r.organic_te}</td>
+                <td>${r.chemical_te}</td>
+            </tr>
+        `).join('');
+        return `
+            <table class="cmp-table">
+                <thead><tr><th>అంశం</th><th>సేంద్రియ పద్ధతి</th><th>రసాయనిక పద్ధతి</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+            <div class="adv-card" style="margin-top:8px;">
+                <div><b>సేంద్రియ పరిమితి:</b> ${cmp.organic_limitations_te || ''}</div>
+                <div><b>రసాయనిక పరిమితి:</b> ${cmp.chemical_limitations_te || ''}</div>
+                <div><b>సమగ్ర సస్యరక్షణ (IPM):</b> ${cmp.ipm_note_te || ''}</div>
+            </div>
+        `;
+    }
+
+    async _lookupAdvisory() {
+        const crop = this.$('advCropSelect')?.value || 'Paddy';
+        const problem = (this.$('advProblemInput')?.value || '').trim();
+        const harvestRaw = (this.$('advHarvestDaysInput')?.value || '').trim();
+        const box = this.$('advResultsBox');
+        if (!box) return;
+        box.innerHTML = '<p>వివరాలు లోడ్ అవుతున్నాయి...</p>';
+        try {
+            const res = await authFetch('/api/advisory/recommend', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    crop,
+                    disease_or_pest: problem || 'Unknown',
+                    growth_stage: this.profile?.crop_stage || '',
+                    harvest_proximity_days: harvestRaw ? Number(harvestRaw) : null,
+                    uncertain: !problem,
+                }),
+            });
+            const data = await res.json();
+            box.innerHTML = `
+                <h4 style="margin-top:10px;">🌿 సేంద్రియ & జీవ సలహాలు</h4>
+                ${this._renderOrganicCardsHtml(data.organic)}
+                <h4 style="margin-top:12px;">🧪 ధృవీకరించిన రసాయనిక ఉత్పత్తులు (Top 3)</h4>
+                ${this._renderChemicalCardsHtml(data.chemical)}
+                <h4 style="margin-top:12px;">⚖️ సేంద్రియ vs రసాయనిక పోలిక</h4>
+                ${this._renderComparisonHtml(data.comparison)}
+                <button id="advSpeak3DBtn" class="btn-emerald" type="button" style="margin-top:10px;">🗣️ 3D సహాయకురాలితో వివరించు</button>
+            `;
+            this.$('advSpeak3DBtn')?.addEventListener('click', () => {
+                const orgFirst = data.organic?.recommendations?.[0];
+                const chemFirst = data.chemical?.products?.[0];
+                const speech = `రైతు గారు, మీ ${crop} పంటలో ${problem || 'ఈ సమస్య'} కోసం ముందుగా సేంద్రియ పద్ధతిలో ${orgFirst ? orgFirst.title_te + ' (' + orgFirst.dosage_te + ')' : data.organic?.message_te} పాటించండి. ${chemFirst ? 'అవసరమైతే రిజిస్టర్డ్ మందు ' + chemFirst.brand_name + ' (' + chemFirst.approved_dosage + ', PHI ' + chemFirst.phi_days + ' రోజులు) వాడవచ్చు.' : ''}`;
+                this._switchTab('assistant');
+                this._appendTranscript('assistant', speech);
+                if (!this._sendWsTextPrompt(`ఈ వ్యవసాయ సలహాను రైతుకు తెలుగులో ఆత్మీయంగా వివరించండి: "${speech}"`)) {
+                    this._fallbackSpeakTelugu(speech);
+                }
+            });
+        } catch (err) {
+            box.innerHTML = `<div class="adv-warn">సలహా పొందలేకపోయాము: ${err.message}</div>`;
+        }
+    }
+
+    async _loadOrganicLibrary() {
+        const grid = this.$('organicMethodsGrid');
+        const detail = this.$('organicMethodDetail');
+        if (!grid) return;
+        try {
+            const res = await fetch(`${getBackendBaseUrl()}/api/organic/methods`);
+            const data = await res.json();
+            const methods = data.methods || [];
+            grid.innerHTML = methods.map((m) => `<button type="button" class="organic-chip-btn" data-mid="${m.id}">${m.name_te}</button>`).join('');
+            grid.querySelectorAll('.organic-chip-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    grid.querySelectorAll('.organic-chip-btn').forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    if (detail) {
+                        detail.classList.remove('hidden');
+                        detail.innerHTML = 'వివరాలు లోడ్ అవుతున్నాయి...';
+                    }
+                    const r2 = await fetch(`${getBackendBaseUrl()}/api/organic/methods/${encodeURIComponent(btn.dataset.mid)}`);
+                    const d2 = await r2.json();
+                    const m = d2.method;
+                    const vids = d2.videos || [];
+                    if (detail && m) {
+                        const ings = (m.ingredients || []).map((g) => `<li>${g.name_te} (${g.name}): <b>${g.quantity}</b></li>`).join('');
+                        const steps = (m.preparation?.steps_te || []).map((s) => `<li>${s}</li>`).join('');
+                        const vidHtml = vids.length
+                            ? `<div style="margin-top:8px;"><b>🎥 వీడియోలు:</b><br>${vids.map((v) => `<a href="${v.url}" target="_blank" rel="noopener">▶ ${v.title}</a>`).join('<br>')}</div>`
+                            : '';
+                        detail.innerHTML = `
+                            <span class="adv-badge">${m.evidence_level}</span>
+                            <h4 style="margin:4px 0;">${m.name_te} (${m.name_en})</h4>
+                            <p>${m.explanation_te}</p>
+                            <div><b>పదార్థాలు:</b><ul style="margin:4px 0 8px 18px;">${ings}</ul></div>
+                            <div><b>తయారీ విధానం (${m.preparation?.fermentation_time || ''}):</b><ol style="margin:4px 0 8px 18px;">${steps}</ol></div>
+                            <div><b>వాడే విధానం & మోతాదు:</b> ${m.application?.method} — ${m.application?.dosage_dilution}</div>
+                            <div><b>జాగ్రత్తలు:</b> ${m.application?.precautions}</div>
+                            <div><b>పరిమితులు:</b> ${m.limitations}</div>
+                            <div><small>📚 ${m.source}</small></div>
+                            ${vidHtml}
+                        `;
+                    }
+                });
+            });
+        } catch {
+            grid.innerHTML = '<p class="empty-msg">సేంద్రియ విధానాలు లోడ్ కాలేదు.</p>';
         }
     }
 
