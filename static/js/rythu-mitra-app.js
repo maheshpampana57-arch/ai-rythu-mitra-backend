@@ -1146,6 +1146,32 @@ class RythuMitraApp {
         this.$('headerContactBtn')?.addEventListener('click', () => this._openContactModal());
         this.$('headerGuideBtn')?.addEventListener('click', () => this._openGuideModal());
         this.$('headerShareBtn')?.addEventListener('click', () => this._shareApp());
+
+        const moreBtn = this.$('headerMoreBtn');
+        const moreMenu = this.$('headerMoreMenu');
+        moreBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = !moreMenu?.classList.contains('hidden');
+            moreMenu?.classList.toggle('hidden', isOpen);
+            moreBtn.setAttribute('aria-expanded', String(!isOpen));
+        });
+        moreMenu?.querySelectorAll('.hdr-menu-item').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                moreMenu.classList.add('hidden');
+                moreBtn?.setAttribute('aria-expanded', 'false');
+                const act = btn.dataset.action;
+                if (act === 'about') this._openAboutModal();
+                else if (act === 'contact') this._openContactModal();
+                else if (act === 'guide') this._openGuideModal();
+                else if (act === 'share') this._shareApp();
+            });
+        });
+        document.addEventListener('click', (e) => {
+            if (moreMenu && !moreMenu.classList.contains('hidden') && !e.target.closest('.hdr-more-wrap')) {
+                moreMenu.classList.add('hidden');
+                moreBtn?.setAttribute('aria-expanded', 'false');
+            }
+        });
     }
 
     _openAboutModal() {
