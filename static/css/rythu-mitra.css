@@ -258,8 +258,9 @@ html, body {
     height: 100dvh;
     width: 100%;
     background:
-        linear-gradient(180deg, rgba(16, 48, 22, 0.35) 0%, rgba(16, 48, 22, 0.12) 55%, rgba(12, 36, 16, 0.55) 100%),
-        url('/static/images/farm-bg.jpg') center/cover no-repeat;
+        radial-gradient(ellipse 70% 24% at 50% 96%, rgba(250, 204, 21, 0.16), transparent 70%),
+        linear-gradient(180deg, rgba(10, 44, 18, 0.62) 0%, rgba(14, 48, 20, 0.16) 30%, rgba(12, 42, 16, 0.24) 65%, rgba(8, 32, 14, 0.68) 100%),
+        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
 }
 
 .app-header {
@@ -336,9 +337,10 @@ html, body {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(circle at 18% 42%, rgba(250, 225, 130, 0.22), transparent 46%),
-        linear-gradient(180deg, rgba(16, 48, 22, 0.42) 0%, rgba(22, 60, 25, 0.20) 50%, rgba(12, 38, 16, 0.58) 100%),
-        url('/static/images/farm-bg.jpg') center/cover no-repeat;
+        radial-gradient(ellipse 56% 42% at 48% 36%, rgba(255, 220, 125, 0.20), transparent 70%),
+        radial-gradient(ellipse 95% 88% at 50% 44%, transparent 45%, rgba(8, 34, 15, 0.58) 100%),
+        linear-gradient(180deg, rgba(10, 46, 20, 0.55) 0%, rgba(14, 52, 22, 0.10) 28%, rgba(12, 42, 16, 0.22) 64%, rgba(8, 34, 15, 0.62) 100%),
+        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
     z-index: 1;
 }
 
@@ -645,8 +647,6 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     cursor: pointer;
     box-shadow: 0 4px 14px rgba(8, 28, 12, 0.24), 0 0 12px rgba(190, 242, 100, 0.25);
 }
-    background: rgba(4, 29, 18, 0.82); color: #ecfdf5; font-weight: 600; font-family: inherit; cursor: pointer;
-}
 .btn-voice-danger {
     border: none; padding: 12px 16px; border-radius: 14px;
     background: #dc2626; color: #fff; font-weight: 700; font-family: inherit; cursor: pointer;
@@ -658,8 +658,8 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     inset: 0;
     z-index: 8;
     background:
-        linear-gradient(180deg, rgba(16, 48, 22, 0.78) 0%, rgba(20, 58, 26, 0.72) 55%, rgba(12, 36, 16, 0.86) 100%),
-        url('/static/images/farm-bg.jpg') center/cover no-repeat;
+        linear-gradient(180deg, rgba(10, 44, 18, 0.80) 0%, rgba(16, 52, 22, 0.74) 55%, rgba(8, 34, 14, 0.88) 100%),
+        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
     overflow-y: auto;
 }
 

@@ -176,8 +176,8 @@ export class RythuAvatar3D {
         fillLight.position.set(-2.0, 1.5, 1.4);
         this.scene.add(fillLight);
 
-        const rimLight = new THREE.DirectionalLight(0x80cbc4, 0.9);
-        rimLight.position.set(0, 2.2, -2.2);
+        const rimLight = new THREE.DirectionalLight(0xffe099, 1.15);
+        rimLight.position.set(-1.2, 2.2, -2.0);
         this.scene.add(rimLight);
     }
 
@@ -199,11 +199,17 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Master-reference framing: large central head + upper-torso above the cream conversation panel
-        const lookY = this._modelBox.min.y + size.y * 0.70;
-        const distance = aspect < 0.78 ? size.y * 0.78 : size.y * 0.68;
+        // Master-reference framing (IMAGE A): complete head + hair visible below status pill,
+        // face centered, natural shoulders & upper torso extending behind conversation panel.
+        const isPortrait = aspect < 0.85;
+        const topY = this._modelBox.min.y + size.y * (isPortrait ? 1.07 : 1.06);
+        const botY = this._modelBox.min.y + size.y * (isPortrait ? 0.56 : 0.62);
+        const lookY = (topY + botY) * 0.5;
+        const fovRad = THREE.MathUtils.degToRad((this.camera && this.camera.fov) ? this.camera.fov : 30);
+        const tanHalf = Math.tan(fovRad * 0.5) || 0.26795;
+        const distance = Math.max(1.05, ((topY - botY) * 0.5) / tanHalf);
 
-        this._baseCamPos.set(center.x, lookY + 0.02, center.z + Math.max(1.05, distance));
+        this._baseCamPos.set(center.x, lookY + 0.01, center.z + distance);
         this._baseLookAt.set(center.x, lookY, center.z);
         this.camera.position.copy(this._baseCamPos);
         this.camera.lookAt(this._baseLookAt);
