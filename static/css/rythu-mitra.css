@@ -268,15 +268,16 @@ html, body {
     height: 100dvh;
     width: 100%;
     background:
-        radial-gradient(ellipse 70% 24% at 50% 96%, rgba(250, 204, 21, 0.16), transparent 70%),
-        linear-gradient(180deg, rgba(10, 44, 18, 0.62) 0%, rgba(14, 48, 20, 0.16) 30%, rgba(12, 42, 16, 0.24) 65%, rgba(8, 32, 14, 0.68) 100%),
-        url('/static/images/farm-bg.jpg?v=23') center 45%/cover no-repeat;
+        radial-gradient(ellipse 75% 32% at 50% 94%, rgba(250, 215, 95, 0.28), transparent 72%),
+        radial-gradient(ellipse 68% 48% at 48% 36%, rgba(255, 226, 130, 0.34), transparent 72%),
+        linear-gradient(180deg, rgba(12, 54, 22, 0.30) 0%, transparent 28%, transparent 72%, rgba(12, 52, 20, 0.24) 100%),
+        url('/static/images/farm-bg.jpg?v=24') center 45%/cover no-repeat;
 }
 
 .app-header {
     min-height: 58px;
     flex-shrink: 0;
-    background: linear-gradient(180deg, rgba(12, 42, 18, 0.78) 0%, rgba(16, 48, 22, 0.28) 100%);
+    background: linear-gradient(180deg, rgba(10, 48, 20, 0.44) 0%, rgba(14, 58, 24, 0.12) 100%);
     color: #fff;
     display: flex;
     align-items: center;
@@ -394,27 +395,6 @@ html, body {
     box-shadow: 0 0 12px rgba(190, 242, 100, 0.35);
 }
 
-@media (max-aspect-ratio: 1/1) {
-    .app-shell {
-        background:
-            radial-gradient(ellipse 70% 24% at 50% 96%, rgba(250, 204, 21, 0.16), transparent 70%),
-            linear-gradient(180deg, rgba(10, 44, 18, 0.58) 0%, rgba(14, 48, 20, 0.14) 30%, rgba(12, 42, 16, 0.22) 65%, rgba(8, 32, 14, 0.68) 100%),
-            url('/static/images/farm-bg-mobile.jpg?v=22') center center/cover no-repeat;
-    }
-    .avatar-stage-wrap {
-        background:
-            radial-gradient(ellipse 56% 42% at 50% 38%, rgba(255, 220, 125, 0.18), transparent 70%),
-            radial-gradient(ellipse 95% 88% at 50% 44%, transparent 45%, rgba(8, 34, 15, 0.56) 100%),
-            linear-gradient(180deg, rgba(10, 46, 20, 0.52) 0%, rgba(14, 52, 22, 0.08) 28%, rgba(12, 42, 16, 0.20) 64%, rgba(8, 34, 15, 0.62) 100%),
-            url('/static/images/farm-bg-mobile.jpg?v=22') center center/cover no-repeat;
-    }
-    .page-panel {
-        background:
-            linear-gradient(180deg, rgba(10, 44, 18, 0.80) 0%, rgba(16, 52, 22, 0.74) 55%, rgba(8, 34, 14, 0.88) 100%),
-            url('/static/images/farm-bg-mobile.jpg?v=22') center center/cover no-repeat;
-    }
-}
-
 .toast-banner {
     position: fixed;
     bottom: 74px;
@@ -443,10 +423,10 @@ html, body {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(ellipse 56% 42% at 48% 36%, rgba(255, 220, 125, 0.20), transparent 70%),
-        radial-gradient(ellipse 95% 88% at 50% 44%, transparent 45%, rgba(8, 34, 15, 0.58) 100%),
-        linear-gradient(180deg, rgba(10, 46, 20, 0.55) 0%, rgba(14, 52, 22, 0.10) 28%, rgba(12, 42, 16, 0.22) 64%, rgba(8, 34, 15, 0.62) 100%),
-        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
+        radial-gradient(ellipse 68% 48% at 48% 36%, rgba(255, 226, 130, 0.36), rgba(250, 204, 21, 0.12) 48%, transparent 74%),
+        radial-gradient(ellipse 95% 88% at 50% 44%, transparent 54%, rgba(14, 72, 30, 0.24) 100%),
+        linear-gradient(180deg, rgba(12, 54, 22, 0.22) 0%, transparent 28%, transparent 74%, rgba(14, 56, 22, 0.22) 100%),
+        url('/static/images/farm-bg.jpg?v=24') center 45%/cover no-repeat;
     z-index: 1;
 }
 
@@ -618,11 +598,11 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     position: relative;
     background: rgba(244, 245, 224, 0.93);
     backdrop-filter: blur(14px);
-    border: 2px solid rgba(220, 245, 165, 0.88);
+    border: 2px solid rgba(220, 245, 165, 0.92);
     border-radius: 24px;
     padding: 12px 14px;
     color: #14361b;
-    box-shadow: 0 12px 30px rgba(8, 28, 12, 0.32), 0 0 22px rgba(190, 242, 100, 0.32);
+    box-shadow: 0 12px 32px rgba(14, 58, 22, 0.24), 0 0 32px rgba(217, 249, 157, 0.52), 0 0 16px rgba(250, 204, 21, 0.24);
 }
 
 .transcript-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.86rem; font-weight: 700; color: #163d1e; }
@@ -757,11 +737,11 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     justify-content: center;
     gap: 5px;
     cursor: pointer;
-    box-shadow: 0 0 20px rgba(163, 230, 53, 0.42), 0 6px 16px rgba(250, 204, 21, 0.22);
+    box-shadow: 0 0 28px rgba(190, 242, 100, 0.62), 0 0 16px rgba(250, 204, 21, 0.38), 0 6px 18px rgba(10, 42, 18, 0.28);
 }
 .btn-voice-secondary {
     height: 50px;
-    border: 1.5px solid rgba(220, 245, 165, 0.92);
+    border: 1.5px solid rgba(220, 245, 165, 0.95);
     padding: 0 8px;
     border-radius: 18px;
     background: rgba(244, 245, 224, 0.95);
@@ -778,7 +758,7 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     justify-content: center;
     gap: 4px;
     cursor: pointer;
-    box-shadow: 0 4px 14px rgba(8, 28, 12, 0.24), 0 0 12px rgba(190, 242, 100, 0.25);
+    box-shadow: 0 4px 14px rgba(14, 58, 22, 0.18), 0 0 18px rgba(217, 249, 157, 0.42);
 }
 .btn-voice-danger {
     border: none; padding: 12px 16px; border-radius: 14px;
@@ -791,9 +771,31 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     inset: 0;
     z-index: 8;
     background:
-        linear-gradient(180deg, rgba(10, 44, 18, 0.80) 0%, rgba(16, 52, 22, 0.74) 55%, rgba(8, 34, 14, 0.88) 100%),
-        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
+        linear-gradient(180deg, rgba(12, 54, 22, 0.56) 0%, rgba(16, 62, 26, 0.46) 55%, rgba(10, 44, 18, 0.62) 100%),
+        url('/static/images/farm-bg.jpg?v=24') center 45%/cover no-repeat;
     overflow-y: auto;
+}
+
+@media (max-aspect-ratio: 1/1) {
+    .app-shell {
+        background:
+            radial-gradient(ellipse 75% 32% at 50% 94%, rgba(250, 215, 95, 0.30), transparent 72%),
+            radial-gradient(ellipse 72% 46% at 50% 38%, rgba(255, 226, 130, 0.34), transparent 72%),
+            linear-gradient(180deg, rgba(12, 54, 22, 0.28) 0%, transparent 28%, transparent 74%, rgba(12, 52, 20, 0.22) 100%),
+            url('/static/images/farm-bg-mobile.jpg?v=24') center center/cover no-repeat;
+    }
+    .avatar-stage-wrap {
+        background:
+            radial-gradient(ellipse 72% 46% at 50% 38%, rgba(255, 226, 130, 0.36), rgba(250, 204, 21, 0.12) 48%, transparent 74%),
+            radial-gradient(ellipse 95% 88% at 50% 44%, transparent 54%, rgba(14, 72, 30, 0.22) 100%),
+            linear-gradient(180deg, rgba(12, 54, 22, 0.20) 0%, transparent 28%, transparent 74%, rgba(14, 56, 22, 0.20) 100%),
+            url('/static/images/farm-bg-mobile.jpg?v=24') center center/cover no-repeat;
+    }
+    .page-panel {
+        background:
+            linear-gradient(180deg, rgba(12, 54, 22, 0.56) 0%, rgba(16, 62, 26, 0.46) 55%, rgba(10, 44, 18, 0.62) 100%),
+            url('/static/images/farm-bg-mobile.jpg?v=24') center center/cover no-repeat;
+    }
 }
 
 .page-scroll {
@@ -898,8 +900,8 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     padding: 4px 4px;
     border-radius: 24px;
     background: rgba(244, 245, 224, 0.96);
-    border: 1.5px solid rgba(220, 245, 165, 0.95);
-    box-shadow: 0 0 22px rgba(190, 242, 100, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+    border: 1.5px solid rgba(220, 245, 165, 0.98);
+    box-shadow: 0 0 30px rgba(217, 249, 157, 0.54), 0 0 16px rgba(250, 204, 21, 0.30), 0 8px 24px rgba(10, 42, 18, 0.26);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     z-index: 20;
