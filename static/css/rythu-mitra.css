@@ -257,15 +257,16 @@ html, body {
 }
 
 .app-header {
-    height: 58px;
+    height: 60px;
     flex-shrink: 0;
-    background: linear-gradient(90deg, var(--forest-950), var(--forest-800));
+    background: linear-gradient(90deg, rgba(16, 48, 22, 0.96), rgba(33, 79, 34, 0.92));
     color: #fff;
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 14px;
-    border-bottom: 1px solid rgba(52, 211, 153, 0.18);
+    border-bottom: 1px solid rgba(226, 240, 180, 0.25);
+    box-shadow: 0 4px 18px rgba(10, 32, 14, 0.35);
     z-index: 20;
 }
 
@@ -318,8 +319,9 @@ html, body {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.26), transparent 55%),
-        linear-gradient(180deg, #062819 0%, #093522 55%, #041d12 100%);
+        radial-gradient(circle at 18% 42%, rgba(250, 225, 130, 0.42), transparent 46%),
+        radial-gradient(circle at 75% 28%, rgba(132, 204, 22, 0.28), transparent 52%),
+        linear-gradient(180deg, #173d1c 0%, #2f6927 48%, #1e4d1d 78%, #112e13 100%);
     z-index: 1;
 }
 
@@ -488,23 +490,25 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 }
 
 .transcript-glass {
-    background: rgba(4, 29, 18, 0.72);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(52, 211, 153, 0.28);
-    border-radius: 16px;
-    padding: 10px 12px;
-    color: #fff;
+    background: rgba(245, 246, 224, 0.90);
+    backdrop-filter: blur(14px);
+    border: 1.5px solid rgba(255, 255, 235, 0.85);
+    border-radius: 22px;
+    padding: 12px 14px;
+    color: #14361b;
+    box-shadow: 0 10px 28px rgba(8, 28, 12, 0.28), 0 0 18px rgba(217, 249, 157, 0.28);
 }
 
-.transcript-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #a7f3d0; }
+.transcript-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.86rem; font-weight: 700; color: #163d1e; }
 .transcript-head-actions { display: flex; gap: 6px; }
 .chip-btn {
-    border: 1px solid rgba(255,255,255,0.22);
-    background: rgba(255,255,255,0.1);
-    color: #fff;
-    border-radius: 8px;
-    padding: 4px 9px;
+    border: 1px solid rgba(22, 61, 30, 0.18);
+    background: rgba(223, 232, 198, 0.85);
+    color: #163d1e;
+    border-radius: 999px;
+    padding: 4px 11px;
     font-size: 0.74rem;
+    font-weight: 600;
     cursor: pointer;
     font-family: inherit;
 }
@@ -513,7 +517,7 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 .transcript-list {
     max-height: 128px;
     overflow-y: auto;
-    margin-top: 6px;
+    margin-top: 8px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -521,29 +525,31 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 .transcript-list.collapsed { display: none; }
 
 .msg-bubble {
-    padding: 7px 11px;
-    border-radius: 12px;
-    font-size: 0.83rem;
+    padding: 7px 12px;
+    border-radius: 14px;
+    font-size: 0.84rem;
     line-height: 1.4;
     max-width: 88%;
 }
-.msg-bubble.user { align-self: flex-end; background: rgba(16, 185, 129, 0.35); color: #fff; }
-.msg-bubble.assistant { align-self: flex-start; background: rgba(255, 255, 255, 0.14); color: #ecfdf5; }
+.msg-bubble.user { align-self: flex-end; background: #165b2d; color: #ffffff; box-shadow: 0 2px 8px rgba(10, 46, 20, 0.2); }
+.msg-bubble.assistant { align-self: flex-start; background: rgba(196, 212, 168, 0.65); color: #14361b; font-weight: 500; }
 
 .chat-input-bar {
     display: flex;
+    align-items: center;
     gap: 8px;
-    background: rgba(4, 29, 18, 0.8);
-    backdrop-filter: blur(10px);
-    padding: 6px;
-    border-radius: 15px;
-    border: 1px solid rgba(52, 211, 153, 0.28);
+    background: rgba(246, 247, 228, 0.94);
+    backdrop-filter: blur(12px);
+    padding: 5px 6px 5px 12px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 235, 0.9);
+    box-shadow: 0 6px 18px rgba(8, 28, 12, 0.22);
 }
 .chat-input-bar input {
-    flex: 1; min-width: 0; border: none; background: transparent; color: #fff;
-    padding: 8px 10px; font-family: inherit; font-size: 0.9rem; outline: none;
+    flex: 1; min-width: 0; border: none; background: transparent; color: #14361b;
+    padding: 8px 6px; font-family: inherit; font-size: 0.9rem; outline: none;
 }
-.chat-input-bar input::placeholder { color: rgba(255,255,255,0.6); }
+.chat-input-bar input::placeholder { color: #4b694f; }
 
 .voice-controls-bar {
     display: flex;
@@ -551,13 +557,17 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     justify-content: center;
 }
 .btn-voice-primary {
-    flex: 1; border: none; padding: 12px 14px; border-radius: 14px;
-    background: linear-gradient(135deg, #10b981, #059669);
-    color: #fff; font-weight: 700; font-family: inherit; font-size: 0.92rem; cursor: pointer;
-    box-shadow: 0 8px 20px rgba(5, 150, 105, 0.35);
+    flex: 1.25; border: 1.5px solid rgba(217, 249, 157, 0.7); padding: 11px 14px; border-radius: 999px;
+    background: linear-gradient(135deg, #1b5e20, #0d3b18);
+    color: #ffffff; font-weight: 700; font-family: inherit; font-size: 0.9rem; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(10, 40, 16, 0.35), 0 0 14px rgba(190, 242, 100, 0.35);
 }
 .btn-voice-secondary {
-    border: 1px solid rgba(52, 211, 153, 0.4); padding: 12px 14px; border-radius: 14px;
+    border: 1.5px solid rgba(255, 255, 235, 0.85); padding: 11px 13px; border-radius: 999px;
+    background: rgba(244, 246, 224, 0.92); color: #163d1e; font-weight: 600;
+    font-family: inherit; font-size: 0.84rem; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(8, 28, 12, 0.2);
+}
     background: rgba(4, 29, 18, 0.82); color: #ecfdf5; font-weight: 600; font-family: inherit; cursor: pointer;
 }
 .btn-voice-danger {
@@ -667,12 +677,13 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 
 .account-danger-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 
-/* ─── Bottom Navigation ─── */
+/* ─── Bottom Navigation (Warm Cream Floating Pill Style) ─── */
 .bottom-nav {
-    height: 62px;
+    height: 64px;
     flex-shrink: 0;
-    background: #fff;
-    border-top: 1px solid var(--border-soft);
+    background: rgba(246, 247, 228, 0.97);
+    border-top: 1.5px solid rgba(255, 255, 235, 0.95);
+    box-shadow: 0 -6px 22px rgba(10, 36, 14, 0.25);
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     z-index: 20;
@@ -688,14 +699,26 @@ body[data-stage="onboarding"] .bottom-nav { display: none; }
     align-items: center;
     justify-content: center;
     gap: 2px;
-    color: var(--text-muted);
+    color: #466349;
     font-size: 0.72rem;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
 }
-.nav-item .nav-ico { font-size: 1.12rem; }
-.nav-item.active { color: var(--emerald-600); }
+.nav-item .nav-ico { font-size: 1.15rem; }
+.nav-item.active {
+    color: #14532d;
+    font-weight: 700;
+    position: relative;
+}
+.nav-item.active::after {
+    content: '';
+    width: 24px;
+    height: 3px;
+    border-radius: 999px;
+    background: #15803d;
+    margin-top: 2px;
+}
 
 /* ─── Modals (Offline Gate, Forgot Password, Terms) ─── */
 .modal-backdrop {

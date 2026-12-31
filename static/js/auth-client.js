@@ -5,6 +5,8 @@
 const TOKEN_KEY = 'rythu_auth_token';
 const REMEMBER_KEY = 'rythu_auth_remember';
 const BACKEND_URL_KEY = 'rythu_backend_url';
+const CACHED_USER_KEY = 'rythu_cached_user';
+const CACHED_PROFILE_KEY = 'rythu_cached_profile';
 export const DEFAULT_BACKEND_URL = 'https://ai-rythu-mitra-backend.onrender.com';
 
 export function isCapacitorRuntime() {
@@ -85,6 +87,26 @@ export function setStoredToken(token, remember = true) {
 export function clearStoredToken() {
     localStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(CACHED_USER_KEY);
+    localStorage.removeItem(CACHED_PROFILE_KEY);
+}
+
+export function cacheSessionData(user, profile) {
+    try {
+        if (user) localStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+        if (profile) localStorage.setItem(CACHED_PROFILE_KEY, JSON.stringify(profile));
+    } catch {}
+}
+
+export function getCachedSessionData() {
+    try {
+        const u = localStorage.getItem(CACHED_USER_KEY);
+        const p = localStorage.getItem(CACHED_PROFILE_KEY);
+        if (!u) return null;
+        return { user: JSON.parse(u), profile: p ? JSON.parse(p) : {} };
+    } catch {
+        return null;
+    }
 }
 
 export async function authFetch(url, options = {}) {
@@ -123,7 +145,9 @@ export async function restoreSession() {
         return null;
     }
     if (!res.ok) throw new Error('Failed to verify session');
-    return await res.json();
+    const data = await res.json();
+    if (data?.user) cacheSessionData(data.user, data.profile);
+    return data;
 }
 
 export async function loginAccount(identifier, password, remember = true) {
@@ -135,6 +159,7 @@ export async function loginAccount(identifier, password, remember = true) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || 'Login failed');
     setStoredToken(data.token, remember);
+    cacheSessionData(data.user, data.profile);
     return data;
 }
 
@@ -153,6 +178,7 @@ export async function registerAccount({ farmer_name, phone_number, email, passwo
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || 'Registration failed');
     setStoredToken(data.token, true);
+    cacheSessionData(data.user, data.profile);
     return data;
 }
 

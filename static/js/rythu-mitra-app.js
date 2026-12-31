@@ -12,10 +12,12 @@ import { RythuAvatar3D } from '/static/js/avatar-3d.js?v=15';
 import { VoiceAudioEngine } from '/static/js/voice-audio.js?v=14';
 import {
     authFetch,
+    cacheSessionData,
     checkOnlineConnectivity,
     DEFAULT_BACKEND_URL,
     deleteFarmerAccount,
     getBackendBaseUrl,
+    getCachedSessionData,
     getStoredToken,
     getVoiceWsUrl,
     loginAccount,
@@ -26,7 +28,7 @@ import {
     saveFarmerProfile,
     setBackendBaseUrl,
     testBackendConnection,
-} from '/static/js/auth-client.js?v=14';
+} from '/static/js/auth-client.js?v=16';
 import { ConversationalOnboarding, ONBOARDING_WELCOME_TE } from '/static/js/onboarding.js?v=14';
 
 const STATES = {
@@ -133,7 +135,26 @@ class RythuMitraApp {
         document.addEventListener('touchend', unlockOnce, { passive: true });
 
         const token = getStoredToken();
-        if (token && this.isOnline) {
+        if (token) {
+            const cached = getCachedSessionData();
+            if (cached?.user) {
+                await this._enterAuthenticatedApp(cached.user, cached.profile);
+                restoreSession()
+                    .then((fresh) => {
+                        if (fresh === null) {
+                            this._showAuthView();
+                        } else if (fresh?.user) {
+                            this.user = fresh.user;
+                            if (fresh.profile) {
+                                this.profile = fresh.profile;
+                                this._populateProfileUI();
+                                this._renderFarmSummary();
+                            }
+                        }
+                    })
+                    .catch(() => {});
+                return;
+            }
             try {
                 const data = await restoreSession();
                 if (data?.user) {
@@ -141,7 +162,7 @@ class RythuMitraApp {
                     return;
                 }
             } catch {
-                // Fall back to login screen
+                // Only fall back to login if no cached session exists
             }
         }
         this._showAuthView();
@@ -280,6 +301,7 @@ class RythuMitraApp {
         this.profile = profile || {};
         const regName = (this.profile.farmer_name || this.user?.farmer_name || this.user?.name || '').trim();
         if (regName) this.profile.farmer_name = regName;
+        cacheSessionData(this.user, this.profile);
         this.$('authView')?.classList.add('hidden');
         this.$('appShell')?.classList.remove('hidden');
 
@@ -776,6 +798,27 @@ class RythuMitraApp {
             { name: 'పత్తి', icon: '☁️' },
             { name: 'వేరుశనగ', icon: '🥜' },
             { name: 'అరటి', icon: '🍌' },
+            { name: 'పసుపు', icon: '🧡' },
+            { name: 'చెరకు', icon: '🎋' },
+            { name: 'కంది', icon: '🫘' },
+            { name: 'పెసర', icon: '🌱' },
+            { name: 'మినుము', icon: '🫘' },
+            { name: 'సోయాబీన్', icon: '🌿' },
+            { name: 'పొద్దుతిరుగుడు', icon: '🌻' },
+            { name: 'నువ్వులు', icon: '🌾' },
+            { name: 'క్యాబేజీ', icon: '🥬' },
+            { name: 'కాలీఫ్లవర్', icon: '🥦' },
+            { name: 'కొత్తిమీర', icon: '🌿' },
+            { name: 'బొప్పాయి', icon: '🍈' },
+            { name: 'దానిమ్మ', icon: '🍎' },
+            { name: 'నిమ్మ', icon: '🍋' },
+            { name: 'కొబ్బరి', icon: '🥥' },
+            { name: 'ద్రాక్ష', icon: '🍇' },
+            { name: 'పుచ్చకాయ', icon: '🍉' },
+            { name: 'సొరకాయ', icon: '🫑' },
+            { name: 'బీరకాయ', icon: '🥒' },
+            { name: 'జొన్న', icon: '🌾' },
+            { name: 'రాగి', icon: '🌾' },
         ];
 
         const renderStarterCrops = () => {

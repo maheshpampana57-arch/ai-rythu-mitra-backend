@@ -48,7 +48,7 @@ history_store = FarmerHistoryStore()
 video_service = ReferenceVideoService(history_store)
 
 app = FastAPI(
-    title="AI Rythu Mitra API",
+    title="RYTHU ANNA API",
     description="Online AI Agricultural Assistant, Auth, Farmer Profiles & Gemini Diagnosis API",
     version="2.0.0",
 )
