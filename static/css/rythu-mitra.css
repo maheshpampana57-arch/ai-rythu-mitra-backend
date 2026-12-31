@@ -72,12 +72,12 @@ html, body {
 }
 
 .auth-logo {
-    width: 68px;
-    height: 68px;
-    border-radius: 18px;
-    background: rgba(255, 255, 255, 0.12);
-    padding: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.25);
+    width: 72px;
+    height: 72px;
+    border-radius: 20px;
+    object-fit: cover;
+    border: 2px solid rgba(217, 249, 157, 0.75);
+    box-shadow: 0 0 18px rgba(190, 242, 100, 0.35);
     margin-bottom: 8px;
 }
 
@@ -258,15 +258,15 @@ html, body {
     height: 100dvh;
     width: 100%;
     background:
-        radial-gradient(ellipse 75% 26% at 50% 96%, rgba(250, 204, 21, 0.22), transparent 70%),
-        linear-gradient(180deg, rgba(22, 86, 36, 0.14) 0%, rgba(255, 255, 255, 0) 35%, rgba(14, 58, 24, 0.18) 100%),
-        url('/static/images/farm-bg.jpg?v=21') center 45%/cover no-repeat;
+        radial-gradient(ellipse 70% 24% at 50% 96%, rgba(250, 204, 21, 0.16), transparent 70%),
+        linear-gradient(180deg, rgba(10, 44, 18, 0.62) 0%, rgba(14, 48, 20, 0.16) 30%, rgba(12, 42, 16, 0.24) 65%, rgba(8, 32, 14, 0.68) 100%),
+        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
 }
 
 .app-header {
     height: 62px;
     flex-shrink: 0;
-    background: linear-gradient(180deg, rgba(16, 68, 28, 0.42) 0%, rgba(20, 76, 32, 0.06) 100%);
+    background: linear-gradient(180deg, rgba(12, 42, 18, 0.72) 0%, rgba(16, 48, 22, 0.25) 100%);
     color: #fff;
     display: flex;
     align-items: center;
@@ -281,10 +281,9 @@ html, body {
     width: 42px;
     height: 42px;
     border-radius: 13px;
-    background: rgba(245, 246, 224, 0.92);
-    padding: 3px;
-    border: 1.5px solid rgba(217, 249, 157, 0.8);
-    box-shadow: 0 0 12px rgba(190, 242, 100, 0.35);
+    object-fit: cover;
+    border: 1.5px solid rgba(217, 249, 157, 0.85);
+    box-shadow: 0 0 12px rgba(190, 242, 100, 0.4);
 }
 .header-title { font-size: 1.08rem; font-weight: 700; line-height: 1.15; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
 .header-sub { font-size: 0.74rem; color: #e2f5c8; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
@@ -295,18 +294,18 @@ html, body {
     font-weight: 600;
     padding: 6px 12px;
     border-radius: 999px;
-    background: rgba(16, 68, 28, 0.84);
+    background: rgba(14, 52, 22, 0.82);
     color: #ecfccb;
-    border: 1.5px solid rgba(217, 249, 157, 0.82);
-    box-shadow: 0 0 16px rgba(190, 242, 100, 0.52);
+    border: 1.5px solid rgba(190, 242, 100, 0.6);
+    box-shadow: 0 0 12px rgba(163, 230, 53, 0.35);
 }
 .conn-pill.offline { background: rgba(127, 29, 29, 0.85); color: #fecaca; border-color: rgba(248, 113, 113, 0.6); }
 .avatar-chip-btn {
     width: 38px; height: 38px; border-radius: 50%;
-    border: 1.5px solid rgba(228, 255, 168, 0.88);
-    background: rgba(16, 68, 28, 0.78);
+    border: 1.5px solid rgba(217, 249, 157, 0.75);
+    background: rgba(14, 52, 22, 0.72);
     color: #fff; cursor: pointer; font-size: 1.05rem;
-    box-shadow: 0 0 16px rgba(190, 242, 100, 0.52);
+    box-shadow: 0 0 12px rgba(190, 242, 100, 0.35);
 }
 
 .toast-banner {
@@ -337,9 +336,10 @@ html, body {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(ellipse 68% 48% at 45% 38%, rgba(255, 228, 138, 0.30), transparent 72%),
-        linear-gradient(180deg, rgba(22, 86, 36, 0.14) 0%, rgba(255, 255, 255, 0.02) 45%, rgba(14, 58, 24, 0.20) 100%),
-        url('/static/images/farm-bg.jpg?v=21') center 45%/cover no-repeat;
+        radial-gradient(ellipse 56% 42% at 48% 36%, rgba(255, 220, 125, 0.20), transparent 70%),
+        radial-gradient(ellipse 95% 88% at 50% 44%, transparent 45%, rgba(8, 34, 15, 0.58) 100%),
+        linear-gradient(180deg, rgba(10, 46, 20, 0.55) 0%, rgba(14, 52, 22, 0.10) 28%, rgba(12, 42, 16, 0.22) 64%, rgba(8, 34, 15, 0.62) 100%),
+        url('/static/images/farm-bg.jpg?v=20') center 45%/cover no-repeat;
     z-index: 1;
 }
 
@@ -368,12 +368,9 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     align-items: center;
     justify-content: center;
     gap: 10px;
-    color: #ecfccb;
+    color: #d1fae5;
     font-size: 0.92rem;
-    font-weight: 600;
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
-    background: transparent;
-    pointer-events: none;
+    background: rgba(4, 29, 18, 0.7);
     z-index: 4;
 }
 
@@ -587,8 +584,8 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     flex-shrink: 0;
 }
 .btn-send-glow {
-    border: 1.5px solid rgba(228, 255, 168, 0.85);
-    background: linear-gradient(135deg, #237a2b, #0e4a1c);
+    border: 1.5px solid rgba(217, 249, 157, 0.65);
+    background: linear-gradient(135deg, #1b5e20, #0d3b18);
     color: #ffffff;
     font-weight: 700;
     font-family: inherit;
@@ -597,7 +594,7 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
-    box-shadow: 0 0 18px rgba(190, 242, 100, 0.58), 0 0 8px rgba(250, 204, 21, 0.3);
+    box-shadow: 0 4px 14px rgba(13, 59, 24, 0.35), 0 0 10px rgba(190, 242, 100, 0.3);
 }
 .suggested-chips-row {
     display: flex;
@@ -625,29 +622,29 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 .btn-voice-primary {
     flex: 1.35;
     min-height: 52px;
-    border: 2px solid rgba(232, 255, 175, 0.94);
+    border: 2px solid rgba(217, 249, 157, 0.85);
     padding: 10px 14px;
     border-radius: 20px;
-    background: linear-gradient(135deg, #237a2b, #0e4a1c);
+    background: linear-gradient(135deg, #1b5e20, #0c3816);
     color: #ffffff;
     font-weight: 700;
     font-family: inherit;
     font-size: 0.92rem;
     cursor: pointer;
-    box-shadow: 0 0 26px rgba(190, 242, 100, 0.65), 0 0 14px rgba(250, 204, 21, 0.38);
+    box-shadow: 0 0 22px rgba(163, 230, 53, 0.45), 0 6px 16px rgba(250, 204, 21, 0.22);
 }
 .btn-voice-secondary {
     min-height: 52px;
-    border: 1.5px solid rgba(236, 252, 203, 0.96);
+    border: 1.5px solid rgba(220, 245, 165, 0.92);
     padding: 10px 13px;
     border-radius: 18px;
-    background: rgba(246, 247, 228, 0.96);
+    background: rgba(244, 245, 224, 0.94);
     color: #14361b;
     font-weight: 700;
     font-family: inherit;
     font-size: 0.84rem;
     cursor: pointer;
-    box-shadow: 0 0 18px rgba(217, 249, 157, 0.52), 0 4px 14px rgba(250, 204, 21, 0.24);
+    box-shadow: 0 4px 14px rgba(8, 28, 12, 0.24), 0 0 12px rgba(190, 242, 100, 0.25);
 }
 .btn-voice-danger {
     border: none; padding: 12px 16px; border-radius: 14px;
