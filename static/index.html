@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=16">
+    <link rel="stylesheet" href="/static/css/rythu-mitra.css?v=17">
     <link rel="manifest" href="/static/manifest.json">
 
     <script>
@@ -318,16 +318,22 @@
                         <div class="transcript-head">
                             <span>💬 సంభాషణ</span>
                             <div class="transcript-head-actions">
-                                <button id="clearTranscriptBtn" class="chip-btn" type="button">క్లియర్</button>
-                                <button id="toggleTranscriptBtn" class="chip-btn" type="button">దాచు</button>
+                                <button id="clearTranscriptBtn" class="chip-btn" type="button">✏️ క్లియర్</button>
+                                <button id="toggleTranscriptBtn" class="chip-btn" type="button">↓ దాచు</button>
                             </div>
+                        </div>
+                        <div id="suggestedChipsRow" class="suggested-chips-row">
+                            <button class="suggest-chip" type="button" data-q="జీవామృతం ఎలా తయారు చేయాలి?">🌿 జీవామృతం తయారీ?</button>
+                            <button class="suggest-chip" type="button" data-q="నా పంటకు సేంద్రియ సలహా చెప్పండి">🌱 సేంద్రియ సలహా</button>
+                            <button class="suggest-chip" type="button" data-q="ఈరోజు పంట రక్షణ ఎలా చేయాలి?">🌾 పంట రక్షణ?</button>
                         </div>
                         <div id="transcriptList" class="transcript-list"></div>
                     </div>
 
                     <div class="chat-input-bar">
+                        <span class="chat-kbd-ico" aria-hidden="true">⌨️</span>
                         <input id="chatTextInput" type="text" placeholder="తెలుగులో లేదా ఇంగ్లీష్‌లో అడగండి..." autocomplete="off">
-                        <button id="chatSendBtn" class="btn-emerald-sm" type="button">పంపు</button>
+                        <button id="chatSendBtn" class="btn-send-glow" type="button">➤ పంపు</button>
                     </div>
 
                     <div class="voice-controls-bar">
@@ -572,7 +578,7 @@
             </button>
             <button class="nav-item" data-nav="diagnosis" type="button">
                 <span class="nav-ico">📷</span>
-                <span>పంట పరీక్ష</span>
+                <span>పంట పరిశీలన</span>
             </button>
             <button class="nav-item" data-nav="farm" type="button">
                 <span class="nav-ico">🚜</span>
@@ -589,7 +595,7 @@
         </nav>
     </div>
 
-    <script type="module" src="/static/js/rythu-mitra-app.js?v=16"></script>
+    <script type="module" src="/static/js/rythu-mitra-app.js?v=17"></script>
 </body>
 
 </html>

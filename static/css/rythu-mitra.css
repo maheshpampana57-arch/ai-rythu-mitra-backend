@@ -38,7 +38,9 @@ html, body {
     inset: 0;
     z-index: 50;
     overflow-y: auto;
-    background: linear-gradient(155deg, #041d12 0%, #0b3b24 45%, #115e3b 100%);
+    background:
+        linear-gradient(180deg, rgba(11, 43, 18, 0.70) 0%, rgba(20, 61, 26, 0.62) 55%, rgba(10, 34, 14, 0.85) 100%),
+        url('/static/images/farm-bg.jpg') center/cover no-repeat;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -83,10 +85,12 @@ html, body {
 .auth-brand p { font-size: 0.88rem; color: #b7f0d4; margin-top: 2px; }
 
 .auth-card {
-    background: var(--surface);
+    background: rgba(246, 247, 228, 0.94);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid rgba(255, 255, 235, 0.88);
     border-radius: 24px;
     padding: 22px 20px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 20px 50px rgba(6, 26, 10, 0.45), 0 0 20px rgba(217, 249, 157, 0.22);
 }
 
 .auth-tabs {
@@ -319,9 +323,9 @@ html, body {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(circle at 18% 42%, rgba(250, 225, 130, 0.42), transparent 46%),
-        radial-gradient(circle at 75% 28%, rgba(132, 204, 22, 0.28), transparent 52%),
-        linear-gradient(180deg, #173d1c 0%, #2f6927 48%, #1e4d1d 78%, #112e13 100%);
+        radial-gradient(circle at 18% 42%, rgba(250, 225, 130, 0.22), transparent 46%),
+        linear-gradient(180deg, rgba(16, 48, 22, 0.42) 0%, rgba(22, 60, 25, 0.20) 50%, rgba(12, 38, 16, 0.58) 100%),
+        url('/static/images/farm-bg.jpg') center/cover no-repeat;
     z-index: 1;
 }
 
@@ -551,6 +555,45 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 }
 .chat-input-bar input::placeholder { color: #4b694f; }
 
+.chat-kbd-ico {
+    font-size: 1.05rem;
+    color: #164e24;
+    padding-left: 4px;
+    flex-shrink: 0;
+}
+.btn-send-glow {
+    border: 1.5px solid rgba(217, 249, 157, 0.65);
+    background: linear-gradient(135deg, #1b5e20, #0d3b18);
+    color: #ffffff;
+    font-weight: 700;
+    font-family: inherit;
+    font-size: 0.86rem;
+    padding: 9px 15px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(13, 59, 24, 0.35), 0 0 10px rgba(190, 242, 100, 0.3);
+}
+.suggested-chips-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 6px 0 2px;
+    scrollbar-width: none;
+}
+.suggested-chips-row::-webkit-scrollbar { display: none; }
+.suggest-chip {
+    flex-shrink: 0;
+    border: 1px solid rgba(22, 101, 52, 0.25);
+    background: rgba(212, 228, 184, 0.72);
+    color: #143d1d;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+}
 .voice-controls-bar {
     display: flex;
     gap: 8px;
@@ -580,7 +623,9 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
     position: absolute;
     inset: 0;
     z-index: 8;
-    background: var(--cream-50);
+    background:
+        linear-gradient(180deg, rgba(16, 48, 22, 0.78) 0%, rgba(20, 58, 26, 0.72) 55%, rgba(12, 36, 16, 0.86) 100%),
+        url('/static/images/farm-bg.jpg') center/cover no-repeat;
     overflow-y: auto;
 }
 
@@ -594,11 +639,12 @@ body:not([data-stage="onboarding"]):not([data-tab="assistant"]) .avatar-stage-wr
 }
 
 .section-card {
-    background: var(--surface);
+    background: rgba(246, 247, 228, 0.94);
+    backdrop-filter: blur(10px);
     border-radius: var(--radius-lg);
     padding: 16px;
-    box-shadow: var(--shadow-card);
-    border: 1px solid var(--border-soft);
+    box-shadow: 0 10px 28px rgba(6, 26, 10, 0.28), 0 0 14px rgba(217, 249, 157, 0.16);
+    border: 1.5px solid rgba(255, 255, 235, 0.85);
 }
 
 .card-title { font-size: 1.04rem; font-weight: 700; color: var(--forest-800); margin-bottom: 6px; }

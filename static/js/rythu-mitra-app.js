@@ -1395,6 +1395,16 @@ class RythuMitraApp {
         this.$('toggleTranscriptBtn')?.addEventListener('click', () => {
             this.$('transcriptList')?.classList.toggle('collapsed');
         });
+        document.querySelectorAll('.suggest-chip').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                const q = chip.dataset.q || chip.textContent.trim();
+                const inp = this.$('chatTextInput');
+                if (inp) {
+                    inp.value = q;
+                    this._sendChatText();
+                }
+            });
+        });
 
         // Crop Diagnosis (Automatic upload & 3D spoken explanation)
         this.$('openCameraBtn')?.addEventListener('click', () => this._openCamera());
@@ -1575,7 +1585,7 @@ class RythuMitraApp {
         if (!list || !text) return;
         const div = document.createElement('div');
         div.className = `msg-bubble ${role}`;
-        div.textContent = text;
+        div.textContent = role === 'assistant' && !text.startsWith('🌿') ? `🌿 ${text}` : text;
         list.appendChild(div);
         list.scrollTop = list.scrollHeight;
         this.chatHistory.push({ role, text });
