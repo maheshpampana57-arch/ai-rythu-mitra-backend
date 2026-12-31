@@ -1142,6 +1142,79 @@ class RythuMitraApp {
         this.$('closeInfoModalBtn')?.addEventListener('click', () => {
             this.$('infoModal')?.classList.add('hidden');
         });
+        this.$('headerAboutBtn')?.addEventListener('click', () => this._openAboutModal());
+        this.$('headerContactBtn')?.addEventListener('click', () => this._openContactModal());
+        this.$('headerGuideBtn')?.addEventListener('click', () => this._openGuideModal());
+        this.$('headerShareBtn')?.addEventListener('click', () => this._shareApp());
+    }
+
+    _openAboutModal() {
+        this._openInfoModal(
+            '🌾 RYTHU ANNA — యాప్ గురించి',
+            `
+            <div style="display:flex;flex-direction:column;gap:10px;line-height:1.6;">
+                <p><strong>RYTHU ANNA (రైతు అన్న)</strong> అనేది తెలుగు రైతుల కోసం ప్రత్యేకంగా రూపొందించిన ఆధునిక 3D AI వ్యవసాయ సహాయకుడు.</p>
+                <ul style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px;">
+                    <li><strong>🎙️ 3D తెలుగు వాయిస్ AI:</strong> Gemini Live ద్వారా సహజమైన తెలుగులో మాట్లాడి తక్షణ సలహాలు పొందండి.</li>
+                    <li><strong>📸 పంట వ్యాధి నిర్ధారణ:</strong> ఆకు ఫోటో తీసి వ్యాధి పేరు, తీవ్రత మరియు నివారణ చర్యలు తెలుసుకోండి.</li>
+                    <li><strong>🌿 సేంద్రీయ &amp; రసాయన సలహాలు:</strong> జీవామృతం, పంచగవ్య, నీమాస్త్రం వంటి 18 సంప్రదాయ పద్ధతులు మరియు సురక్షిత మందుల మోతాదులు.</li>
+                    <li><strong>🚜 నా పొలం &amp; చరిత్ర:</strong> మీ పంటల వివరాలు మరియు పాత పరీక్షల రికార్డులు సురక్షితంగా భద్రపరచబడతాయి.</li>
+                </ul>
+                <p style="font-size:0.82rem;color:#4b694f;margin-top:4px;">వెర్షన్: RYTHU ANNA v15.2 • Android &amp; Web</p>
+            </div>
+            `
+        );
+    }
+
+    _openContactModal() {
+        this._openInfoModal(
+            '📞 సంప్రదించండి &amp; రైతు హెల్ప్‌లైన్',
+            `
+            <div style="display:flex;flex-direction:column;gap:12px;line-height:1.6;">
+                <div style="background:#f4f7ea;border:1px solid #cde2b0;border-radius:12px;padding:10px 12px;">
+                    <strong>🌾 జాతీయ కిసాన్ కాల్ సెంటర్ (ఉచిత సేవ)</strong><br>
+                    <span>టోల్ ఫ్రీ నంబర్: <a href="tel:18001801551" style="color:#166534;font-weight:700;">1800-180-1551</a> (ఉదయం 6 – రాత్రి 10)</span>
+                </div>
+                <div style="background:#f4f7ea;border:1px solid #cde2b0;border-radius:12px;padding:10px 12px;">
+                    <strong>💬 RYTHU ANNA సపోర్ట్</strong><br>
+                    <span>ఇమెయిల్: <a href="mailto:support@rythuanna.ai" style="color:#166534;font-weight:700;">support@rythuanna.ai</a></span><br>
+                    <span>వెబ్ పోర్టల్: <a href="https://ai-rythu-mitra-backend.onrender.com" target="_blank" rel="noopener" style="color:#166534;font-weight:700;">ai-rythu-mitra-backend.onrender.com</a></span>
+                </div>
+                <p style="font-size:0.84rem;color:#4b694f;">పంట అత్యవసర పరిస్థితుల్లో మీ మండల వ్యవసాయ అధికారి (AEO / KVK) ను కూడా సంప్రదించండి.</p>
+            </div>
+            `
+        );
+    }
+
+    _openGuideModal() {
+        this._openInfoModal(
+            '📖 యాప్ వాడే విధానం (Quick Guide)',
+            `
+            <ol style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:8px;line-height:1.6;">
+                <li><strong>మాట్లాడండి:</strong> కింద ఉన్న <em>మైక్</em> బటన్ నొక్కి తెలుగులో మీ పంట సమస్య అడగండి లేదా టైప్ చేసి <em>పంపు</em> నొక్కండి.</li>
+                <li><strong>పంట పరీక్ష:</strong> <em>పంట పరీక్ష</em> ట్యాబ్‌లో కెమెరాతో ఆకు ఫోటో తీసి లేదా గ్యాలరీ నుండి ఎంచుకుని తక్షణ విశ్లేషణ పొందండి.</li>
+                <li><strong>సేంద్రీయ &amp; రసాయన సలహాలు:</strong> <em>నా పొలం</em> మరియు <em>పంట పరీక్ష</em>లో తయారీ విధానం, పిచికారీ మోతాదులు చూడండి.</li>
+                <li><strong>చరిత్ర &amp; ప్రొఫైల్:</strong> గత పరీక్షలన్నీ <em>చరిత్ర</em> ట్యాబ్‌లో, మీ పొలం వివరాలు <em>ప్రొఫైల్</em>‌లో ఉంటాయి.</li>
+            </ol>
+            `
+        );
+    }
+
+    async _shareApp() {
+        const url = 'https://ai-rythu-mitra-backend.onrender.com';
+        const text = 'RYTHU ANNA — తెలుగు 3D AI వ్యవసాయ సహాయకుడు మరియు పంట వ్యాధి నిర్ధారణ యాప్!';
+        try {
+            if (navigator.share) {
+                await navigator.share({ title: 'RYTHU ANNA', text, url });
+                return;
+            }
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(url);
+                this._showToast('🔗 యాప్ లింక్ కాపీ చేయబడింది!');
+                return;
+            }
+        } catch {}
+        this._showToast('🔗 https://ai-rythu-mitra-backend.onrender.com');
     }
 
     _openServerSettingsModal() {
