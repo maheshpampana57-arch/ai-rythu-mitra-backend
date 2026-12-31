@@ -199,12 +199,11 @@ export class RythuAvatar3D {
         this._modelBox.getSize(size);
         this._modelBox.getCenter(center);
 
-        // Full-screen framing: keep complete head & hair well below the top header bar
-        // while keeping hands/torso visible above the bottom conversation HUD
-        const lookY = this._modelBox.min.y + size.y * 0.78;
-        const distance = aspect < 0.78 ? size.y * 0.96 : size.y * 0.78;
+        // Master-reference framing: large central head + upper-torso above the cream conversation panel
+        const lookY = this._modelBox.min.y + size.y * 0.70;
+        const distance = aspect < 0.78 ? size.y * 0.78 : size.y * 0.68;
 
-        this._baseCamPos.set(center.x, lookY + 0.03, center.z + Math.max(1.2, distance));
+        this._baseCamPos.set(center.x, lookY + 0.02, center.z + Math.max(1.05, distance));
         this._baseLookAt.set(center.x, lookY, center.z);
         this.camera.position.copy(this._baseCamPos);
         this.camera.lookAt(this._baseLookAt);
